@@ -18,6 +18,16 @@ export function optimizedProductImageUrl(value: string | null | undefined, width
 
   const pathStart = uploadIndex + uploadPath.length;
   const optimizedWidth = Math.max(1, Math.round(width));
-  url.pathname = `${url.pathname.slice(0, pathStart)}f_auto,q_auto,w_${optimizedWidth}/${url.pathname.slice(pathStart)}`;
+  const remainingPath = url.pathname.slice(pathStart).split("/");
+  if (remainingPath[0] && /(?:^|,)(?:f_|q_|w_|h_|c_|dpr_|e_)/.test(remainingPath[0])) remainingPath.shift();
+  url.pathname = `${url.pathname.slice(0, pathStart)}f_auto,q_auto,w_${optimizedWidth},c_limit/${remainingPath.join("/")}`;
   return url.toString();
+}
+
+export function optimizedProductImageSrcSet(value: string | null | undefined, widths: number[]): string {
+  if (!value || !isCloudinaryImageUrl(value)) return "";
+  return [...new Set(widths)]
+    .sort((a, b) => a - b)
+    .map((width) => `${optimizedProductImageUrl(value, width)} ${width}w`)
+    .join(", ");
 }

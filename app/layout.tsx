@@ -3,6 +3,7 @@ import "./globals.css";
 import { CommerceProvider } from "@/components/CommerceProvider";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://citysports.vercel.app"),
   title: "City Sports — Gear Up. Game On.",
   description: "Browse sports gear and order online from City Sports.",
 };

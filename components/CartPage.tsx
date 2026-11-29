@@ -157,11 +157,11 @@ export default function CartPage() {
     setError("");
     setSuccess("");
     try {
-      const { error: orderError } = await supabase.rpc("place_online_order", {
+      const { error: orderError } = await supabase.rpc("place_variant_online_order", {
         p_slug: store.slug,
         p_customer_name: name.trim(),
         p_mobile: mobile.trim(),
-        p_items: cart.map((item) => ({ product_id: item.product_id, quantity: item.quantity })),
+        p_items: cart.map((item) => ({ variant_id: item.product_id, quantity: item.quantity })),
         p_coupon_code: appliedCoupon?.code || null,
       });
       if (orderError) throw new Error(orderError.message);

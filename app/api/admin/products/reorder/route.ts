@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 
@@ -28,5 +29,6 @@ export async function PATCH(request: Request) {
       .eq("id", body.ids[index]).eq("shop_id", body.shopId).eq("section", body.section);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   }
+  revalidateTag("public-catalog");
   return NextResponse.json({ saved: true });
 }

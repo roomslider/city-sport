@@ -1,8 +1,7 @@
-import { supabase } from "@/lib/supabase";
-
 export type Store = { id: string; name: string; slug: string; gst_enabled: boolean; gst_rate: number; online_enabled: boolean };
 export type Product = {
   id: string;
+  product_id?: string;
   name: string;
   description: string;
   brand: string;
@@ -15,14 +14,18 @@ export type Product = {
   stock: number;
   image_path: string | null;
   image_gallery: string[];
+  product_image_path?: string | null;
+  product_image_gallery?: string[];
   featured: boolean;
   sort_order: number;
   active: boolean;
+  rating_average?: number;
+  rating_count?: number;
 };
 type MarketplaceCatalog = { store: Store; products: Product[] };
 
-let cachedCatalog: { value: MarketplaceCatalog; expiresAt: number } | null = null;
-let pendingCatalog: Promise<MarketplaceCatalog> | null = null;
+const cachedCatalogs = new Map<string, { value: MarketplaceCatalog; expiresAt: number }>();
+const pendingCatalogs = new Map<string, Promise<MarketplaceCatalog>>();
 let catalogRequestId = 0;
 const CATALOG_CACHE_MS = 30_000;
 
@@ -33,37 +36,40 @@ export const productLabel = (product: Pick<Product, "name" | "variant" | "size" 
   return options ? `${product.name} · ${options}` : product.name;
 };
 
-export async function loadMarketplaceCatalog({ refresh = false }: { refresh?: boolean } = {}): Promise<MarketplaceCatalog> {
-  if (!supabase) throw new Error("Marketplace configuration is missing.");
+export function invalidateMarketplaceCatalog() {
+  cachedCatalogs.clear();
+  pendingCatalogs.clear();
+  catalogRequestId += 1;
+}
 
-  if (!refresh && cachedCatalog && cachedCatalog.expiresAt > Date.now()) return cachedCatalog.value;
-  if (!refresh && pendingCatalog) return pendingCatalog;
+export async function loadMarketplaceCatalog({
+  refresh = false,
+  cardsOnly = false,
+}: { refresh?: boolean; cardsOnly?: boolean } = {}): Promise<MarketplaceCatalog> {
+  const view = cardsOnly ? "cards" : "full";
+  const cached = cachedCatalogs.get(view);
+  if (!refresh && cached && cached.expiresAt > Date.now()) return cached.value;
+  const pending = pendingCatalogs.get(view);
+  if (!refresh && pending) return pending;
 
-  const requestId = ++catalogRequestId;
+  const requestId = catalogRequestId;
   const request = (async (): Promise<MarketplaceCatalog> => {
-    const { data: shop, error: shopError } = await supabase
-      .from("shops")
-      .select("id,name,slug,gst_enabled,gst_rate,online_enabled")
-      .eq("online_enabled", true)
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle();
-    if (shopError) throw new Error(shopError.message);
-    if (!shop) throw new Error("The marketplace is not available.");
-
-    const { data: catalog, error: catalogError } = await supabase
-      .rpc("get_public_catalog_with_images", { p_slug: shop.slug });
-    if (catalogError) throw new Error(catalogError.message);
-
-    const result = { store: shop as Store, products: (catalog || []) as Product[] };
-    if (requestId === catalogRequestId) cachedCatalog = { value: result, expiresAt: Date.now() + CATALOG_CACHE_MS };
+    const response = await fetch(`/api/catalog?view=${view}${refresh ? "&refresh=1" : ""}`, {
+      cache: refresh ? "no-store" : "default",
+    });
+    const payload = await response.json() as { error?: string; store?: Store; products?: Product[] };
+    if (!response.ok || !payload.store || !payload.products) {
+      throw new Error(payload.error || "The marketplace could not be loaded.");
+    }
+    const result = { store: payload.store, products: payload.products };
+    if (requestId === catalogRequestId) cachedCatalogs.set(view, { value: result, expiresAt: Date.now() + CATALOG_CACHE_MS });
     return result;
   })();
 
-  pendingCatalog = request;
+  pendingCatalogs.set(view, request);
   try {
     return await request;
   } finally {
-    if (pendingCatalog === request) pendingCatalog = null;
+    if (pendingCatalogs.get(view) === request) pendingCatalogs.delete(view);
   }
 }

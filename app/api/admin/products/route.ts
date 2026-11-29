@@ -1,12 +1,9 @@
+import { randomUUID } from "node:crypto";
+import { revalidateTag } from "next/cache";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
-
-const nutritionCategories = new Set([
-  "Whey Protein", "Plant Protein", "Creatine", "Pre-Workout", "BCAA/EAA",
-  "Mass Gainer", "Vitamins", "Omega-3", "Herbal",
-]);
 
 function failure(message: string, status: number) {
   return NextResponse.json({ error: message }, { status });
@@ -32,7 +29,7 @@ export async function PATCH(request: Request) {
   const { data: { user }, error: authError } = await context.client.auth.getUser(context.tokenMatch[1]);
   if (authError || !user) return failure("Your session has expired. Sign in again.", 401);
 
-  const body = await request.json() as {
+  let body: {
     id?: string;
     shopId?: string;
     name?: string;
@@ -44,32 +41,48 @@ export async function PATCH(request: Request) {
     image_path?: string;
     image_gallery?: string[];
   };
+  try { body = await request.json(); } catch { return failure("Product changes are invalid.", 400); }
   if (!body.id || !body.shopId) return failure("Product id and shop id are required.", 400);
   const { data: membership, error: membershipError } = await context.client
     .from("memberships").select("role").eq("shop_id", body.shopId).eq("user_id", user.id).eq("role", "owner").maybeSingle();
   if (membershipError || !membership) return failure("Only the shop owner can edit products.", 403);
 
-  const update: Record<string, unknown> = {};
-  if (typeof body.name === "string") update.name = body.name.trim();
-  if (typeof body.selling_price === "number" && body.selling_price >= 0) update.selling_price = body.selling_price;
-  if (typeof body.stock === "number" && Number.isInteger(body.stock) && body.stock >= 0) update.stock = body.stock;
-  if (typeof body.active === "boolean") update.active = body.active;
-  if (body.section === "sports" || body.section === "nutrition") {
-    update.section = body.section;
-    if (body.section === "nutrition" && typeof body.category === "string" && nutritionCategories.has(body.category)) {
-      update.category = body.category;
-    }
+  const { data: variant, error: variantError } = await context.client.from("product_variants")
+    .select("id,product_id,shop_id").eq("id", body.id).eq("shop_id", body.shopId).maybeSingle();
+  if (variantError || !variant) return failure("Product variant was not found.", 404);
+  const productUpdate: Record<string, unknown> = {};
+  const variantUpdate: Record<string, unknown> = {};
+  if (typeof body.name === "string" && body.name.trim()) productUpdate.name = body.name.trim();
+  if (body.section === "sports" || body.section === "nutrition") productUpdate.section = body.section;
+  if (typeof body.category === "string") productUpdate.category = body.category.trim();
+  if (typeof body.active === "boolean") {
+    productUpdate.active = body.active;
+    variantUpdate.active = body.active;
   }
-  if (typeof body.category === "string") update.category = body.category.trim();
-  if (typeof body.image_path === "string" || body.image_path === null) update.image_path = body.image_path;
-  if (Array.isArray(body.image_gallery)) update.image_gallery = body.image_gallery;
-
-  if (!Object.keys(update).length) return failure("No valid product changes supplied.", 400);
-  const { data, error } = await context.client
-    .from("products").update(update).eq("id", body.id).eq("shop_id", body.shopId).select("*").maybeSingle();
-  if (error) return failure(error.message, 500);
-  if (!data) return failure("Product was not found.", 404);
-  return NextResponse.json({ product: data });
+  if (typeof body.selling_price === "number" && Number.isFinite(body.selling_price) && body.selling_price >= 0) {
+    variantUpdate.selling_price = body.selling_price;
+  }
+  if (typeof body.stock === "number" && Number.isSafeInteger(body.stock) && body.stock >= 0) variantUpdate.stock = body.stock;
+  if (typeof body.image_path === "string" || body.image_path === null) variantUpdate.image_path = body.image_path;
+  if (Array.isArray(body.image_gallery)
+    && body.image_gallery.every((image) => typeof image === "string" && image.startsWith("https://res.cloudinary.com/"))) {
+    variantUpdate.image_gallery = body.image_gallery;
+  }
+  if (!Object.keys(productUpdate).length && !Object.keys(variantUpdate).length) {
+    return failure("No valid product changes supplied.", 400);
+  }
+  if (Object.keys(productUpdate).length) {
+    const { error } = await context.client.from("products").update(productUpdate)
+      .eq("id", variant.product_id).eq("shop_id", body.shopId);
+    if (error) return failure(error.message, 500);
+  }
+  if (Object.keys(variantUpdate).length) {
+    const { error } = await context.client.from("product_variants").update(variantUpdate)
+      .eq("id", variant.id).eq("shop_id", body.shopId);
+    if (error) return failure(error.message, 500);
+  }
+  revalidateTag("public-catalog");
+  return NextResponse.json({ updated: true, productId: variant.product_id, variantId: variant.id });
 }
 
 export async function POST(request: Request) {
@@ -104,29 +117,26 @@ export async function POST(request: Request) {
     .from("memberships").select("role").eq("shop_id", body.shopId).eq("user_id", user.id).eq("role", "owner").maybeSingle();
   if (membershipError || !membership) return failure("Only the shop owner can add products.", 403);
 
-  const { data, error } = await context.client.from("products").insert({
-    shop_id: body.shopId,
-    name: body.name.trim(),
-    brand: body.brand?.trim() || "",
-    category: body.category.trim(),
-    section: body.section,
-    description: "",
-    variant: "",
-    size: "",
-    color: "",
-    sku: null,
-    purchase_price: 0,
-    selling_price: body.selling_price,
-    stock: body.stock,
-    low_stock_at: 5,
-    active: true,
-    image_path: null,
-    image_gallery: [],
-    featured: false,
-    sort_order: 0,
-  }).select("*").single();
+  const productId = randomUUID();
+  const variantId = randomUUID();
+  const { error } = await context.client.rpc("save_product_variant", {
+    p_shop_id: body.shopId,
+    p_product_id: productId,
+    p_variant_id: variantId,
+    p_product: {
+      name: body.name.trim(), description: "", brand: body.brand?.trim() || "",
+      category: body.category.trim(), section: body.section, active: true,
+    },
+    p_variant: { size: "", color: "", selling_price: body.selling_price, stock: body.stock, low_stock_at: 5, active: true },
+  });
   if (error) return failure(error.message, 500);
-  return NextResponse.json({ product: data }, { status: 201 });
+  revalidateTag("public-catalog");
+  return NextResponse.json({ product: {
+    id: variantId, product_id: productId, name: body.name.trim(), description: "", brand: body.brand?.trim() || "",
+    category: body.category.trim(), section: body.section, variant: "", size: "", color: "",
+    selling_price: body.selling_price, stock: body.stock, image_path: null, image_gallery: [],
+    featured: false, sort_order: 0, active: true,
+  } }, { status: 201 });
 }
 
 export async function DELETE(request: Request) {
@@ -134,12 +144,21 @@ export async function DELETE(request: Request) {
   if ("error" in context) return context.error;
   const { data: { user }, error: authError } = await context.client.auth.getUser(context.tokenMatch[1]);
   if (authError || !user) return failure("Your session has expired. Sign in again.", 401);
-  const body = await request.json() as { id?: string; shopId?: string };
+  let body: { id?: string; shopId?: string };
+  try { body = await request.json(); } catch { return failure("Product request is invalid.", 400); }
   if (!body.id || !body.shopId) return failure("Product id and shop id are required.", 400);
   const { data: membership, error: membershipError } = await context.client
     .from("memberships").select("role").eq("shop_id", body.shopId).eq("user_id", user.id).eq("role", "owner").maybeSingle();
   if (membershipError || !membership) return failure("Only the shop owner can delete products.", 403);
-  const { error } = await context.client.from("products").delete().eq("id", body.id).eq("shop_id", body.shopId);
+  const { data: variant, error: variantError } = await context.client.from("product_variants")
+    .select("product_id").eq("id", body.id).eq("shop_id", body.shopId).maybeSingle();
+  if (variantError || !variant) return failure("Product variant was not found.", 404);
+  const { error: productError } = await context.client.from("products").update({ active: false })
+    .eq("id", variant.product_id).eq("shop_id", body.shopId);
+  if (productError) return failure(productError.message, 500);
+  const { error } = await context.client.from("product_variants").update({ active: false })
+    .eq("product_id", variant.product_id).eq("shop_id", body.shopId);
   if (error) return failure(error.message, 500);
-  return NextResponse.json({ deleted: true });
+  revalidateTag("public-catalog");
+  return NextResponse.json({ archived: true });
 }

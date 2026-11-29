@@ -8,12 +8,12 @@ import { isCloudinaryImageUrl } from "@/lib/product-image";
 
 type Shop = { id: string; name: string; slug: string; gst_enabled: boolean; gst_rate: number; online_enabled: boolean };
 type Product = {
-  id: string; shop_id: string; name: string; description: string; brand: string; category: string; variant: string; size: string; color: string;
+  id: string; product_id: string; shop_id: string; name: string; description: string; brand: string; category: string; variant: string; size: string; color: string;
   section: "sports" | "nutrition"; sku: string | null; purchase_price: number; selling_price: number; stock: number; low_stock_at: number;
   active: boolean; featured: boolean; sort_order: number; image_path: string | null; image_gallery: string[];
 };
 type Supplier = { id: string; shop_id: string; name: string; mobile: string; email: string; address: string };
-type SaleItem = { id: string; product_id: string | null; product_name: string; quantity: number; unit_price: number; unit_cost: number };
+type SaleItem = { id: string; product_id: string | null; variant_id: string | null; product_name: string; quantity: number; unit_price: number; unit_cost: number };
 type Payment = { id: string; amount: number; method: string; paid_at: string };
 type Sale = {
   id: string; bill_no: number; source: string; status: string; sale_date: string; customer_name: string;
@@ -23,6 +23,10 @@ type Sale = {
 type Purchase = { id: string; supplier_id: string | null; purchase_date: string; total: number; paid: number; note: string; suppliers?: { name: string } | null };
 type Expense = { id: string; expense_date: string; category: string; description: string; amount: number };
 type Movement = { id: string; product_name: string; quantity_delta: number; reason: string; note: string; created_at: string };
+type Review = {
+  id: string; product_id: string; rating: number; name: string; comment: string | null;
+  status: "pending" | "approved" | "hidden"; created_at: string; product?: { name: string; shop_id: string } | null;
+};
 type Coupon = {
   id: string; shop_id: string; code: string; discount_type: "percent" | "fixed"; discount_value: number;
   minimum_subtotal: number; maximum_discount: number | null; expires_at: string | null;
@@ -33,7 +37,7 @@ type CouponDraft = {
   minimum_subtotal: string; maximum_discount: string; expires_at: string; usage_limit: string;
 };
 type SupplierDraft = { name: string; mobile: string; email: string; address: string };
-type Draft = Omit<Product, "id" | "shop_id">;
+type Draft = Omit<Product, "id" | "product_id" | "shop_id">;
 type CartRow = { product_id: string; quantity: number; unit_cost?: number };
 type StockListRow = {
   rowNumber: number; name: string; brand: string; category: string; size: string; color: string;
@@ -47,28 +51,41 @@ function getSupabase() {
 }
 
 async function saveProductPayload(
-  editingProduct: string | null,
   productId: string,
+  variantId: string,
   shopId: string,
   payload: Record<string, unknown>
 ) {
   const supabase = getSupabase();
-  const save = editingProduct
-    ? supabase.from("products").update(payload).eq("id", editingProduct).eq("shop_id", shopId)
-    : supabase.from("products").insert({ ...payload, id: productId, shop_id: shopId });
-  const result = await save;
-  if (!result.error) return false;
-
-  if (result.error.code === "PGRST204" && Object.prototype.hasOwnProperty.call(payload, "description")) {
-    const { description: _description, ...legacyPayload } = payload;
-    const retry = editingProduct
-      ? supabase.from("products").update(legacyPayload).eq("id", editingProduct).eq("shop_id", shopId)
-      : supabase.from("products").insert({ ...legacyPayload, id: productId, shop_id: shopId });
-    const retryResult = await retry;
-    if (!retryResult.error) return true;
-  }
-
-  throw result.error;
+  const { error } = await supabase.rpc("save_product_variant", {
+    p_shop_id: shopId,
+    p_product_id: productId,
+    p_variant_id: variantId,
+    p_product: {
+      name: payload.name,
+      description: payload.description,
+      brand: payload.brand,
+      category: payload.category,
+      section: payload.section,
+      active: payload.active,
+      image_path: payload.image_path,
+      image_gallery: payload.image_gallery,
+      featured: payload.featured,
+      sort_order: payload.sort_order,
+    },
+    p_variant: {
+      size: payload.size,
+      color: payload.color,
+      sku: payload.sku,
+      purchase_price: payload.purchase_price,
+      selling_price: payload.selling_price,
+      stock: payload.stock,
+      low_stock_at: payload.low_stock_at,
+      active: payload.active,
+    },
+  });
+  if (error) throw error;
+  return false;
 }
 
 const money = (value: number) => "₹" + Math.round(Number(value) || 0).toLocaleString("en-IN");
@@ -122,7 +139,7 @@ async function compressAdminProductImage(file: File): Promise<File> {
 }
 const navItems = [
   ["dash", "Dashboard"], ["inv", "Inventory"], ["photos", "Bulk photos"], ["sell", "Billing"], ["sales", "Sales & orders"],
-  ["buy", "Purchases"], ["stock", "Stock adjustments"], ["customers", "Customers"],
+  ["buy", "Purchases"], ["stock", "Stock adjustments"], ["customers", "Customers"], ["reviews", "Reviews"],
   ["suppliers", "Suppliers"], ["expenses", "Expenses"], ["reports", "Reports"], ["settings", "Settings"],
 ] as const;
 type Tab = (typeof navItems)[number][0];
@@ -150,6 +167,7 @@ export default function Home() {
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
+  const [reviews, setReviews] = useState<Review[]>([]);
   const [members, setMembers] = useState<{ user_id: string; role: string }[]>([]);
   const [search, setSearch] = useState("");
   const [billSearch, setBillSearch] = useState("");
@@ -211,9 +229,9 @@ export default function Home() {
   const refresh = useCallback(async () => {
     if (!supabase || !shop) return;
     const results = await Promise.all([
-      getSupabase().rpc("list_shop_products_with_images", { p_shop_id: shop.id }),
+      getSupabase().rpc("list_shop_products_with_variants", { p_shop_id: shop.id }),
       getSupabase().from("suppliers").select("*").eq("shop_id", shop.id).order("name"),
-      getSupabase().rpc("list_shop_sales", { p_shop_id: shop.id }),
+      getSupabase().rpc("list_shop_sales_with_variants", { p_shop_id: shop.id }),
       getSupabase().from("purchases").select("*,suppliers(name),supplier_payments(amount)").eq("shop_id", shop.id).order("purchase_date", { ascending: false }).limit(500),
       getSupabase().from("expenses").select("*").eq("shop_id", shop.id).order("expense_date", { ascending: false }).limit(500),
       getSupabase().from("stock_movements").select("*").eq("shop_id", shop.id).order("created_at", { ascending: false }).limit(100),
@@ -237,6 +255,28 @@ export default function Home() {
     if (loadError) throw loadError;
     setCoupons((data || []) as Coupon[]);
   }, [shop, role]);
+
+  const loadReviews = useCallback(async () => {
+    if (!shop || role !== "owner") return;
+    const { data, error: loadError } = await getSupabase().from("product_reviews")
+      .select("id,product_id,rating,name,comment,status,created_at,product:products!inner(name,shop_id)")
+      .eq("product.shop_id", shop.id)
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (loadError) throw loadError;
+    const rows = (data || []) as unknown as (Omit<Review, "product"> & { product: Review["product"] | Review["product"][] })[];
+    setReviews(rows.map((review) => ({
+      ...review,
+      product: Array.isArray(review.product) ? review.product[0] || null : review.product,
+    })));
+  }, [shop, role]);
+
+  useEffect(() => {
+    if (role !== "owner") return;
+    void loadReviews().catch((loadError: unknown) => {
+      setError(loadError instanceof Error ? loadError.message : "Reviews could not be loaded.");
+    });
+  }, [role, loadReviews]);
 
   useEffect(() => {
     if (!supabase) { setLoading(false); return; }
@@ -288,6 +328,23 @@ export default function Home() {
     catch (e) { setError(message(e)); }
     finally { setBusy(false); }
   }
+  async function moderateReview(id: string, operation: "approve" | "hide" | "delete") {
+    await action(async () => {
+      const { data: { session }, error: sessionError } = await getSupabase().auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!session) throw new Error("Sign in again before moderating reviews.");
+      const response = await fetch("/api/admin/reviews", {
+        method: operation === "delete" ? "DELETE" : "PATCH",
+        headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(operation === "delete"
+          ? { id }
+          : { id, status: operation === "approve" ? "approved" : "hidden" }),
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Review moderation failed.");
+      await loadReviews();
+    }, operation === "delete" ? "Review deleted." : `Review ${operation === "approve" ? "approved" : "hidden"}.`);
+  }
   async function signIn(event: FormEvent) {
     event.preventDefault();
     if (!supabase) return;
@@ -326,7 +383,19 @@ export default function Home() {
     }, "Store created.");
   }
   async function logout() { await getSupabase().auth.signOut(); setUser(null); setShop(null); }
-  async function sync() { await refresh(); }
+  async function sync() {
+    await refresh();
+    if (!shop || !supabase || (role !== "owner" && role !== "staff")) return;
+    const { data: { session }, error: sessionError } = await getSupabase().auth.getSession();
+    if (sessionError || !session) throw new Error("Sign in again to refresh the public catalog.");
+    const response = await fetch("/api/admin/catalog/revalidate", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ shopId: shop.id }),
+    });
+    const result = await response.json() as { error?: string };
+    if (!response.ok) throw new Error(result.error || "The public catalog could not be refreshed.");
+  }
   async function saveCoupon(event: FormEvent) {
     event.preventDefault();
     if (!shop || role !== "owner") return;
@@ -566,11 +635,14 @@ export default function Home() {
       if (imageFiles.some((image) => !["image/jpeg", "image/png", "image/webp"].includes(image.type) || image.size > 5 * 1024 * 1024 || image.size === 0)) {
         throw new Error("Each photo must be a JPG, PNG, or WebP image smaller than 5 MB.");
       }
-      const productId = editingProduct || crypto.randomUUID();
+      const currentVariant = editingProduct ? products.find((product) => product.id === editingProduct) : null;
+      if (editingProduct && !currentVariant) throw new Error("The variant being edited is no longer available.");
+      const productId = currentVariant?.product_id || crypto.randomUUID();
+      const variantId = currentVariant?.id || crypto.randomUUID();
       const productData = { ...draft, sku: draft.sku?.trim() || null };
-      const descriptionMigrationNeeded = await saveProductPayload(editingProduct, productId, activeShop.id, productData);
+      await saveProductPayload(productId, variantId, activeShop.id, productData);
       if (!editingProduct) {
-        setEditingProduct(productId);
+        setEditingProduct(variantId);
       }
       if (imageFiles.length) {
         const { data: { session }, error: sessionError } = await getSupabase().auth.getSession();
@@ -580,6 +652,7 @@ export default function Home() {
         imageFiles.forEach((image) => formData.append("files", image));
         formData.set("shopId", activeShop.id);
         formData.set("productId", productId);
+        formData.set("variantId", variantId);
         const response = await fetch("/api/cloudinary/product-image", {
           method: "POST",
           headers: { Authorization: `Bearer ${session.access_token}` },
@@ -593,11 +666,7 @@ export default function Home() {
         }
       }
       await sync();
-      if (descriptionMigrationNeeded) {
-        setNotice("Product saved without description. Apply Supabase migration 011_product_descriptions.sql to enable descriptions.");
-      } else {
-        setNotice(editingProduct ? "Product updated." : "Product added.");
-      }
+      setNotice(editingProduct ? "Variant updated." : "Product and first variant added.");
       setDraft(emptyDraft); setImageFiles([]); setEditingProduct(null);
     });
   };
@@ -612,7 +681,7 @@ export default function Home() {
     await action(async () => {
       const { error: saleError } = await getSupabase().rpc("create_sale", {
         p_shop_id: activeShop.id, p_customer_name: customerName, p_mobile: mobile,
-        p_items: cart.map((row) => ({ product_id: row.product_id, quantity: row.quantity })),
+        p_items: cart.map((row) => ({ variant_id: row.product_id, quantity: row.quantity })),
         p_discount_pct: discount, p_paid: paid, p_method: paymentMethod,
       });
       if (saleError) throw saleError;
@@ -622,9 +691,9 @@ export default function Home() {
   const addPurchase = async (event: FormEvent) => {
     event.preventDefault();
     await action(async () => {
-      const { error: purchaseError } = await getSupabase().rpc("record_purchase", {
+      const { error: purchaseError } = await getSupabase().rpc("record_variant_purchase", {
         p_shop_id: activeShop.id, p_supplier_id: purchaseSupplier || null,
-        p_items: purchaseLines.map((row) => ({ product_id: row.product_id, quantity: row.quantity, unit_cost: row.unit_cost || 0 })),
+        p_items: purchaseLines.map((row) => ({ variant_id: row.product_id, quantity: row.quantity, unit_cost: row.unit_cost || 0 })),
         p_paid: purchasePaid, p_note: "",
       });
       if (purchaseError) throw purchaseError;
@@ -664,7 +733,7 @@ export default function Home() {
   };
   const startEditSale = (sale: Sale) => {
     setEditingSale(sale);
-    setEditItems(sale.sale_items.filter((item) => item.product_id).map((item) => ({ product_id: item.product_id!, quantity: item.quantity })));
+    setEditItems(sale.sale_items.filter((item) => item.variant_id).map((item) => ({ product_id: item.variant_id!, quantity: item.quantity })));
     setEditCustomer(sale.customer_name);
     setEditMobile(sale.mobile);
     setEditDiscount(Number(sale.discount_pct));
@@ -1006,6 +1075,19 @@ export default function Home() {
       <div className="card"><h2>Stock movement history</h2>{table(["Date", "Product", "Change", "Reason", "Note"], movements.map((m) => [new Date(m.created_at).toLocaleString(), m.product_name, <span className={m.quantity_delta < 0 ? "bad" : "good"}>{m.quantity_delta > 0 ? "+" : ""}{m.quantity_delta}</span>, m.reason.replace("_", " "), m.note || "—"]))}</div></>;
   } else if (tab === "customers") {
     content =     <div className="card"><h2>Customers &amp; outstanding dues</h2>{table(["Customer", "Mobile", "Bills", "Total purchases", "Outstanding", "Action"], customers.map((c) => { const due = c.total - c.paid; return [c.name || "—", c.mobile, c.bills, money(c.total), <span className={due ? "bad" : "good"}>{money(due)}</span>, due > 0 ? <a className="btn alt small" target="_blank" rel="noreferrer" href={`https://wa.me/91${encodeURIComponent(c.mobile)}?text=${encodeURIComponent(`Hello ${c.name || ""}, your pending balance at ${activeShop.name} is ${money(due)}.`)}`}>WhatsApp reminder</a> : "—"]; }))}</div>;
+  } else if (tab === "reviews") {
+    content = <div className="card"><h2>Product reviews</h2><p className="muted">Moderate customer-submitted reviews. Ratings and comments cannot be changed here.</p>
+      {reviews.length ? <div className="cs-admin-reviews">{reviews.map((review) => <article key={review.id} className="cs-admin-review">
+        <div><b>{review.product?.name || "Product"}</b><span className="cs-review-rating" aria-label={`${review.rating} out of 5 stars`}>{"★".repeat(review.rating)}{"☆".repeat(5 - review.rating)}</span></div>
+        <p>{review.name || "Guest"} · {new Date(review.created_at).toLocaleDateString()} · <span className="tag">{review.status}</span></p>
+        {review.comment && <blockquote>{review.comment}</blockquote>}
+        <div className="actions">
+          {review.status !== "approved" && <button className="btn small" disabled={busy} onClick={() => void moderateReview(review.id, "approve")}>Approve</button>}
+          {review.status !== "hidden" && <button className="btn alt small" disabled={busy} onClick={() => void moderateReview(review.id, "hide")}>Hide</button>}
+          <button className="btn red small" disabled={busy} onClick={() => { if (confirm("Delete this review permanently?")) void moderateReview(review.id, "delete"); }}>Delete</button>
+        </div>
+      </article>)}</div> : <p className="muted">No reviews have been submitted yet.</p>}
+    </div>;
   } else if (tab === "suppliers") {
     content = <>{role === "owner" && <form className="card" onSubmit={(event) => void saveSupplier(event)}>
       <h2>{editingSupplierId ? "Edit supplier" : "Add supplier"}</h2>
@@ -1152,7 +1234,7 @@ export default function Home() {
   }
 
   return <>
-    <header><div><h1>🏅 {shop.name}</h1><small>Inventory &amp; Accounts · {role}</small></div><span className="muted">{user.email}</span><div className="actions"><a className="btn alt small" href="/">Marketplace</a><button className="btn alt small" onClick={() => void action(sync)}>Refresh</button><button className="btn alt small" onClick={() => void logout()}>Sign out</button></div></header>
+    <header><div><h1>🏅 {shop.name}</h1><small>Inventory &amp; Accounts · {role}</small></div><span className="muted">{user.email}</span><div className="actions">{role === "owner" && <button className="btn alt small" onClick={() => setTab("reviews")}>Reviews <span className="tag">{reviews.filter((review) => review.status === "pending").length}</span></button>}<a className="btn alt small" href="/">Marketplace</a><button className="btn alt small" onClick={() => void action(sync)}>Refresh</button><button className="btn alt small" onClick={() => void logout()}>Sign out</button></div></header>
     <nav>{navItems.filter(([key]) => role === "owner" || ["dash", "inv", "sell", "sales", "customers"].includes(key)).map(([key, title]) => <button key={key} className={tab === key ? "active" : ""} onClick={() => { setTab(key); setError(""); setNotice(""); }}>{title}</button>)}</nav>
     <main>{error && <div className="error notice">{error}</div>}{notice && <div className="success notice">{notice}</div>}{content}</main>
   </>;
