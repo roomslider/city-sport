@@ -14,7 +14,7 @@ begin
   ) then
     alter table public.products
       add constraint products_section_check check (section in ('sports', 'nutrition'));
-  end;
+  end if;
 end $$;
 
 create index if not exists products_section_sort_idx
