@@ -25,3 +25,38 @@ Products can be categorized using the suggested sports categories or a custom ca
 To use `citysports.vercel.app`, deploy this project to the Vercel project/domain that serves that address, or connect its source project to this app. The original website source is not part of this workspace, so it cannot be modified or automatically synced from here.
 
 Settings supports JSON backup and restore, including backups from the previous HTML app. Restore replaces the shop's products, bills, purchases, suppliers, expenses, and stock movement history.
+
+## Sports and Nutrition sections
+
+The public store has `/sports` and `/nutrition` routes plus entry cards on the homepage. Products use a `section` value of `sports` or `nutrition`, and public catalog queries only return active products. Run Supabase migrations in filename order, including `014_sections_sort_order.sql`.
+
+### Owner Edit Mode
+
+Sign in at `/admin`, then open `/`, `/sports`, or `/nutrition`. Owners see a floating **Edit Mode** button. With it enabled, cards support inline name/price/stock edits, hide/show, confirmed delete, camera/gallery photo upload, and touch drag reorder. Reorder is limited to the currently visible section/category.
+
+### Category report and nutrition import
+
+Before changing existing categories, run:
+
+```bash
+npm run normalize-categories -- --dry-run
+npm run normalize-categories -- --apply
+```
+
+Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in the terminal only for scripts. Review the dry-run report before `--apply`.
+
+For a merge-only import of a SportsHub JSON backup:
+
+```bash
+npm run import-nutrition -- --file sportshub-backup.json --shop <shop-uuid>
+npm run import-nutrition -- --file sportshub-backup.json --shop <shop-uuid> --apply
+```
+
+The import merges products by product id and does not delete existing products. Products in the nine nutrition categories are assigned `section="nutrition"`; other imported products remain in Sports.
+
+## Manual test checklist
+
+- Customer: open `/`, `/sports`, and `/nutrition`; confirm section cards, category/search filters, active-only products, out-of-stock badges, and no cross-section leakage.
+- Admin: sign in at `/admin`, open a public section, confirm **Edit Mode** is visible only to the owner and can update name, price, stock, photo, visibility, and delete.
+- Mobile: test camera/gallery upload, compressed preview, long-press drag reorder, header section switcher, and two-column cards.
+- Data: run the category dry-run, review its report, then apply only after approval; run nutrition import dry-run before apply.
