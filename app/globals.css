@@ -1076,11 +1076,6 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
 .cs-account-menu button, .cs-account-menu a { min-height: 40px; display: flex; align-items: center; justify-content: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); color: var(--white); cursor: pointer; font-size: 13px; font-weight: 700; text-align: center; text-decoration: none; }
 .cs-account-menu button:disabled { opacity: .6; cursor: default; }
 .cs-header-cart { min-width: 48px; min-height: 42px; justify-content: center; border-radius: 999px; padding: 8px 12px; }
-.cs-section-switcher { position: relative; z-index: 2; display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; max-width: 1240px; margin: 0 auto; padding: 14px 22px 22px; }
-.cs-section-switcher a, .cs-add-product-button { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--cream); cursor: pointer; font: 700 16px "Barlow Condensed", sans-serif; letter-spacing: .7px; text-decoration: none; transition: background .2s, border-color .2s, transform .2s; }
-.cs-section-switcher a:hover, .cs-add-product-button:hover { transform: translateY(-1px); border-color: var(--red); }
-.cs-section-switcher a.active { border-color: var(--red); background: var(--red); color: #fff; }
-.cs-add-product-button { border-color: rgba(37,194,97,.55); background: #153322; color: #d7ffe4; }
 .cs-modal-backdrop { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.75); }
 .cs-add-product-modal { display: grid; gap: 12px; width: min(460px, 100%); max-height: min(90vh, 760px); overflow: auto; padding: 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); color: var(--white); box-shadow: 0 24px 80px rgba(0,0,0,.5); }
 .cs-modal-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
@@ -1138,8 +1133,6 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
 }
 @media (max-width: 600px) {
   .cs-nav { padding: 10px 14px 8px; }
-  .cs-section-switcher { padding: 8px 14px 18px; gap: 7px; }
-  .cs-section-switcher a, .cs-add-product-button { min-height: 42px; padding: 0 14px; font-size: 15px; }
   .cs-header-actions { gap: 6px; }
   .cs-profile-label { display: none; }
   .cs-profile-button { width: 42px; justify-content: center; padding: 6px; }

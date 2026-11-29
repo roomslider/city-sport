@@ -451,7 +451,12 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
         <p>Cricket, football, badminton, gym equipment aur sportswear — apna game upgrade karne ke liye sab ek jagah.</p>
         <div className="cs-cta-row">
           <a className="cs-cta" href="#shop">Shop now</a>
+          {section === null && <>
+            <Link className="cs-cta" href="/sports">Sports</Link>
+            <Link className="cs-cta" href="/nutrition">Nutrition</Link>
+          </>}
           <a className="cs-cta cs-cta-ghost" href="#how">How to order</a>
+          {section === null && isOwner && editMode && <button type="button" className="cs-cta" onClick={() => setShowAddProduct(true)}>＋ Add product</button>}
         </div>
       </div>
       <div className="cs-hero-art" aria-hidden="true">
@@ -459,12 +464,6 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
         <span className="cs-orb cs-orb-one">⚽</span><span className="cs-orb cs-orb-two">🏸</span><span className="cs-orb cs-orb-three">🏀</span><span className="cs-orb cs-orb-four">🥊</span>
       </div>
     </section>
-
-    <div className="cs-section-switcher" aria-label="Shop section">
-      <Link href="/sports" className={section === "sports" ? "active" : ""}>🏆 Sports</Link>
-      <Link href="/nutrition" className={section === "nutrition" ? "active" : ""}>💪 Nutrition</Link>
-      {isOwner && editMode && <button type="button" className="cs-add-product-button" onClick={() => setShowAddProduct(true)}>＋ Add product</button>}
-    </div>
 
     {showAddProduct && <div className="cs-modal-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) setShowAddProduct(false);

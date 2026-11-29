@@ -28,11 +28,11 @@ Settings supports JSON backup and restore, including backups from the previous H
 
 ## Sports and Nutrition sections
 
-The public store has `/sports` and `/nutrition` routes plus a Sports/Nutrition button switcher between the homepage hero and catalog. Products use a `section` value of `sports` or `nutrition`, and public catalog queries only return active products. Run Supabase migrations in filename order, including `014_sections_sort_order.sql`.
+The public store has `/sports` and `/nutrition` routes plus Sports/Nutrition buttons beside **Shop now** in the homepage hero. Products use a `section` value of `sports` or `nutrition`, and public catalog queries only return active products. Run Supabase migrations in filename order, including `014_sections_sort_order.sql`.
 
 ### Owner Edit Mode
 
-Sign in at `/admin`, then open `/`, `/sports`, or `/nutrition`. Owners see a floating **Edit Mode** button. With it enabled, cards support inline name/price/stock edits, hide/show, confirmed delete, camera/gallery photo upload, and touch drag reorder. Reorder is limited to the currently visible section/category. The **Add product** button appears between the hero and catalog while Edit Mode is on.
+Sign in at `/admin`, then open `/`, `/sports`, or `/nutrition`. Owners see a floating **Edit Mode** button. With it enabled, cards support inline name/price/stock edits, hide/show, confirmed delete, camera/gallery photo upload, and touch drag reorder. Reorder is limited to the currently visible section/category. On the homepage, **Add product** appears beside the hero buttons while Edit Mode is on.
 
 ### Customer account and permissions
 
@@ -62,7 +62,7 @@ The import merges products by product id and does not delete existing products. 
 
 ## Manual test checklist
 
-- Customer: open `/`, `/sports`, and `/nutrition`; confirm the section switcher, category/search filters, active-only products, out-of-stock badges, and no cross-section leakage.
+- Customer: open `/`, `/sports`, and `/nutrition`; confirm hero section buttons, category/search filters, active-only products, out-of-stock badges, and no cross-section leakage.
 - Admin: sign in at `/admin`, open a public section, confirm **Edit Mode** can add a product and update name, price, stock, photo, visibility, delete, and order.
 - Account: configure Supabase Google OAuth, test sign-in/profile, opt-in notification/location controls, and confirm location is not requested automatically.
 - Mobile: test camera/gallery upload, compressed preview, long-press drag reorder, header section switcher, profile/cart buttons, and two-column cards.
