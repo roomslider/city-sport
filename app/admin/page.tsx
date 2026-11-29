@@ -9,7 +9,8 @@ import { isCloudinaryImageUrl } from "@/lib/product-image";
 type Shop = { id: string; name: string; slug: string; gst_enabled: boolean; gst_rate: number; online_enabled: boolean };
 type Product = {
   id: string; shop_id: string; name: string; description: string; brand: string; category: string; variant: string; size: string; color: string;
-  sku: string | null; purchase_price: number; selling_price: number; stock: number; low_stock_at: number; active: boolean; image_path: string | null; image_gallery: string[];
+  section: "sports" | "nutrition"; sku: string | null; purchase_price: number; selling_price: number; stock: number; low_stock_at: number;
+  active: boolean; featured: boolean; sort_order: number; image_path: string | null; image_gallery: string[];
 };
 type Supplier = { id: string; shop_id: string; name: string; mobile: string; email: string; address: string };
 type SaleItem = { id: string; product_id: string | null; product_name: string; quantity: number; unit_price: number; unit_cost: number };
@@ -79,7 +80,8 @@ const invoiceShop = {
   address: "B1, Prince Palace, AB Road, Janki Nagar, opposite Sky Heights, Navlakha, Indore, Madhya Pradesh 452001",
   hours: "Opens at 10:30 AM",
 };
-const productCategories = ["Cricket", "Football", "Badminton", "Tennis", "Gym & Fitness", "Sports Equipment", "Balls", "Bats", "Sportswear & Clothing", "Footwear", "Accessories", "Nutrition & Supplements"];
+const productCategories = ["Cricket", "Football", "Badminton", "Tennis", "Gym & Fitness", "Sports Equipment", "Balls", "Bats", "Sportswear & Clothing", "Footwear", "Accessories"];
+const nutritionCategories = ["Whey Protein", "Plant Protein", "Creatine", "Pre-Workout", "BCAA/EAA", "Mass Gainer", "Vitamins", "Omega-3", "Herbal"];
 const productSizes = ["XS", "S", "M", "L", "XL", "XXL", "3XL", "28", "30", "32", "34", "36", "38", "40"];
 const productColors = ["Black", "White", "Red", "Blue", "Green", "Yellow", "Navy", "Grey", "Orange", "Pink"];
 const productLabel = (product: Pick<Product, "name" | "variant" | "size" | "color">) => {
@@ -97,15 +99,29 @@ const today = () => {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
-const emptyDraft: Draft = { name: "", description: "", brand: "", category: "", variant: "", size: "", color: "", sku: "", purchase_price: 0, selling_price: 0, stock: 0, low_stock_at: 5, active: true, image_path: null, image_gallery: [] };
+const emptyDraft: Draft = { name: "", description: "", brand: "", category: "", section: "sports", variant: "", size: "", color: "", sku: "", purchase_price: 0, selling_price: 0, stock: 0, low_stock_at: 5, active: true, featured: false, sort_order: 0, image_path: null, image_gallery: [] };
 const emptySupplierDraft: SupplierDraft = { name: "", mobile: "", email: "", address: "" };
 const productImages = (product: Pick<Product, "image_path" | "image_gallery">) => {
   const gallery = [...new Set((product.image_gallery || []).filter(isCloudinaryImageUrl))];
   if (!gallery.length && isCloudinaryImageUrl(product.image_path)) gallery.push(product.image_path);
   return gallery;
 };
+async function compressAdminProductImage(file: File): Promise<File> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Photo compression is not supported.");
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((result) => result ? resolve(result) : reject(new Error("Photo could not be prepared.")), "image/webp", 0.82);
+  });
+  return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".webp", { type: "image/webp" });
+}
 const navItems = [
-  ["dash", "Dashboard"], ["inv", "Inventory"], ["sell", "Billing"], ["sales", "Sales & orders"],
+  ["dash", "Dashboard"], ["inv", "Inventory"], ["photos", "Bulk photos"], ["sell", "Billing"], ["sales", "Sales & orders"],
   ["buy", "Purchases"], ["stock", "Stock adjustments"], ["customers", "Customers"],
   ["suppliers", "Suppliers"], ["expenses", "Expenses"], ["reports", "Reports"], ["settings", "Settings"],
 ] as const;
@@ -587,7 +603,7 @@ export default function Home() {
   };
   const startEditProduct = (product: Product) => {
     setEditingProduct(product.id);
-    setDraft({ name: product.name, description: product.description || "", brand: product.brand, category: product.category, variant: product.variant, size: product.size || "", color: product.color || "", sku: product.sku || "", purchase_price: Number(product.purchase_price), selling_price: Number(product.selling_price), stock: Number(product.stock), low_stock_at: Number(product.low_stock_at), active: product.active, image_path: product.image_path, image_gallery: product.image_gallery || [] });
+    setDraft({ name: product.name, description: product.description || "", brand: product.brand, category: product.category, section: product.section || "sports", variant: product.variant, size: product.size || "", color: product.color || "", sku: product.sku || "", purchase_price: Number(product.purchase_price), selling_price: Number(product.selling_price), stock: Number(product.stock), low_stock_at: Number(product.low_stock_at), active: product.active, featured: !!product.featured, sort_order: Number(product.sort_order || 0), image_path: product.image_path, image_gallery: product.image_gallery || [] });
     setImageFiles([]);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -875,7 +891,10 @@ export default function Home() {
         <div className="row">
           <div><label>Product name</label><input required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></div>
           <div><label>Brand</label><input value={draft.brand} onChange={(e) => setDraft({ ...draft, brand: e.target.value })} /></div>
-          <div><label>Category</label><input list="sports-product-categories" value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} /><datalist id="sports-product-categories">{productCategories.map((item) => <option key={item} value={item} />)}</datalist></div>
+          <div><label>Section</label><select value={draft.section} onChange={(e) => setDraft({ ...draft, section: e.target.value === "nutrition" ? "nutrition" : "sports", category: "" })}><option value="sports">Sports</option><option value="nutrition">Nutrition</option></select></div>
+          <div><label>Category</label><select value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })}><option value="">Select category</option>{(draft.section === "nutrition"
+            ? nutritionCategories
+            : [...new Set([...productCategories, ...products.filter((product) => product.section === "sports").map((product) => product.category.trim()).filter(Boolean)])]).map((item) => <option key={item} value={item}>{item}</option>)}</select></div>
           <div><label>Model / style (optional)</label><input value={draft.variant} onChange={(e) => setDraft({ ...draft, variant: e.target.value })} /></div>
           <div style={{ gridColumn: "1 / -1" }}><label>Product description (optional)</label><textarea rows={3} maxLength={1000} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="Describe the product, features, materials or included accessories." /></div>
           <div><label>Size (optional)</label><input list="sports-product-sizes" value={draft.size} onChange={(e) => setDraft({ ...draft, size: e.target.value })} /><datalist id="sports-product-sizes">{productSizes.map((item) => <option key={item} value={item} />)}</datalist></div>
@@ -899,6 +918,32 @@ export default function Home() {
         }))}
       </div>
     </>;
+  } else if (tab === "photos") {
+    const missingPhotos = products.filter((product) => productImages(product).length === 0);
+    content = <><div className="card"><h2>Bulk photo upload</h2><p className="muted">{missingPhotos.length} product(s) currently have no photo.</p>
+      {missingPhotos.length ? <div className="table-wrap"><table><thead><tr><th>Product</th><th>Section</th><th>Category</th><th>Quick upload</th></tr></thead><tbody>
+        {missingPhotos.map((product) => <tr key={product.id}><td><b>{productLabel(product)}</b></td><td>{product.section || "sports"}</td><td>{product.category || "—"}</td><td><div className="actions">
+          <label className="btn alt small">Camera<input type="file" accept="image/*" capture="environment" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void action(async () => {
+            const compressed = await compressAdminProductImage(file);
+            const { data: { session }, error: sessionError } = await getSupabase().auth.getSession();
+            if (sessionError || !session) throw new Error("Sign in again.");
+            const form = new FormData(); form.append("files", compressed); form.set("shopId", activeShop.id); form.set("productId", product.id);
+            const response = await fetch("/api/cloudinary/product-image", { method: "POST", headers: { Authorization: `Bearer ${session.access_token}` }, body: form });
+            if (!response.ok) throw new Error("Photo upload failed.");
+            await sync();
+          }, "Photo uploaded."); event.target.value = ""; }} /></label>
+          <label className="btn alt small">Gallery<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void action(async () => {
+            const compressed = await compressAdminProductImage(file);
+            const { data: { session }, error: sessionError } = await getSupabase().auth.getSession();
+            if (sessionError || !session) throw new Error("Sign in again.");
+            const form = new FormData(); form.append("files", compressed); form.set("shopId", activeShop.id); form.set("productId", product.id);
+            const response = await fetch("/api/cloudinary/product-image", { method: "POST", headers: { Authorization: `Bearer ${session.access_token}` }, body: form });
+            if (!response.ok) throw new Error("Photo upload failed.");
+            await sync();
+          }, "Photo uploaded."); event.target.value = ""; }} /></label>
+        </div></td></tr>)}
+      </tbody></table></div> : <p>No photo-less products.</p>}
+    </div></>;
   } else if (tab === "sell") {
     content = <div className="card"><h2>Counter billing</h2><div className="row"><div><label>Search product / SKU / scan barcode</label><input value={billSearch} onChange={(e) => setBillSearch(e.target.value)} placeholder="Type name or scan barcode" /></div><div style={{ gridColumn: "span 2" }}><label>Product</label><select value="" onChange={(e) => addItemTo(cart, setCart, e.target.value)}><option value="">Select product…</option>{products.filter((p) => p.active && p.stock > 0 && `${p.name} ${p.brand} ${p.sku || ""} ${p.size} ${p.color}`.toLowerCase().includes(billSearch.toLowerCase())).map((p) => <option key={p.id} value={p.id}>{productLabel(p)} · {money(Number(p.selling_price))} ({p.stock} left)</option>)}</select></div></div>
       {table(["Item", "Rate", "Qty", "Amount", ""], cart.map((row) => { const p = products.find((x) => x.id === row.product_id)!; return [productLabel(p), money(Number(p.selling_price)), <input aria-label="Quantity" type="number" min="1" max={p.stock} value={row.quantity} onChange={(e) => setCart(cart.map((x) => x.product_id === p.id ? { ...x, quantity: Math.max(1, Math.min(p.stock, Number(e.target.value))) } : x))} />, money(Number(p.selling_price) * row.quantity), <button className="btn red small" onClick={() => setCart(cart.filter((x) => x.product_id !== p.id))}>Remove</button>]; }))}

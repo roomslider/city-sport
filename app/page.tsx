@@ -1,5 +1,5 @@
 import Marketplace from "@/components/Marketplace";
 
 export default function Home() {
-  return <Marketplace />;
+  return <Marketplace section={null} />;
 }

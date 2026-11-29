@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { DndContext, DragEndEvent, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { isCloudinaryImageUrl, optimizedProductImageUrl } from "@/lib/product-image";
 import { useCommerce } from "@/components/CommerceProvider";
 import { loadMarketplaceCatalog, money, productLabel, type Product, type Store } from "@/lib/marketplace";
 import { productSlug } from "@/lib/product-slug";
 import StoreMap from "@/components/StoreMap";
+import { supabase } from "@/lib/supabase";
 
 function ProductGallery({ product, priority }: { product: Pick<Product, "id" | "name" | "image_path" | "image_gallery">; priority: boolean }) {
   const images = [...new Set((product.image_gallery || []).filter(isCloudinaryImageUrl))];
@@ -52,16 +56,49 @@ function ProductSkeleton() {
   </article>;
 }
 
-function ProductCard({ variants, add, wishlist, toggleWishlist, priority }: {
+function SortableProductCard({ id, children, enabled }: { id: string; children: ReactNode; enabled: boolean }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled: !enabled });
+  const style = enabled ? { transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 20 : undefined } : undefined;
+  return <div ref={setNodeRef} style={style} className={isDragging ? "cs-sortable-card dragging" : "cs-sortable-card"}>
+    {enabled && <button type="button" className="cs-drag-handle" aria-label="Drag to reorder" {...attributes} {...listeners}>⠿</button>}
+    {children}
+  </div>;
+}
+
+async function compressProductImage(file: File): Promise<File> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Photo compression is not supported.");
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((result) => result ? resolve(result) : reject(new Error("Photo could not be prepared.")), "image/webp", 0.82);
+  });
+  return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".webp", { type: "image/webp" });
+}
+
+function ProductCard({ variants, add, wishlist, toggleWishlist, priority, editMode, shopId, onPatch, onDelete }: {
   variants: Product[];
   add: (product: Product) => void;
   wishlist: string[];
   toggleWishlist: (productId: string) => void;
   priority: boolean;
+  editMode: boolean;
+  shopId: string;
+  onPatch: (productId: string, patch: Partial<Product>) => Promise<void>;
+  onDelete: (productId: string) => Promise<void>;
 }) {
   const [selectedId, setSelectedId] = useState(variants[0].id);
   const selected = variants.find((product) => product.id === selectedId) || variants[0];
   const wishlisted = wishlist.includes(selected.id);
+  const [editName, setEditName] = useState(selected.name);
+  const [editPrice, setEditPrice] = useState(String(selected.selling_price));
+  const [editStock, setEditStock] = useState(String(selected.stock));
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadPreview, setUploadPreview] = useState("");
   const [heartSpark, setHeartSpark] = useState<{ productId: string; key: number } | null>(null);
   const heartSparkKey = heartSpark?.productId === selected.id ? heartSpark.key : 0;
   const sizes = [...new Set(variants.map((product) => product.size.trim()).filter(Boolean))].sort();
@@ -77,6 +114,47 @@ function ProductCard({ variants, add, wishlist, toggleWishlist, priority }: {
   const selectColor = (color: string) => {
     const sameColor = variants.filter((product) => product.color.trim() === color && product.size.trim() === selected.size.trim());
     setSelectedId((sameColor[0] || variants.find((product) => product.color.trim() === color) || variants[0]).id);
+  };
+
+  useEffect(() => {
+    setEditName(selected.name);
+    setEditPrice(String(selected.selling_price));
+    setEditStock(String(selected.stock));
+  }, [selected.id, selected.name, selected.selling_price, selected.stock]);
+
+  const uploadPhoto = async (file: File) => {
+    if (!supabase) throw new Error("Supabase configuration is missing.");
+    const { data: { session }, error } = await supabase.auth.getSession();
+    if (error || !session) throw new Error("Sign in again before uploading.");
+    const compressed = await compressProductImage(file);
+    setUploadPreview(URL.createObjectURL(compressed));
+    setUploadProgress(0);
+    const form = new FormData();
+    form.append("files", compressed);
+    form.set("shopId", shopId);
+    form.set("productId", selected.id);
+    await new Promise<void>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/cloudinary/product-image");
+      xhr.setRequestHeader("Authorization", `Bearer ${session.access_token}`);
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) setUploadProgress(Math.round((event.loaded / event.total) * 100));
+      };
+      xhr.onload = () => {
+        let result: { error?: string; imageGallery?: string[]; imageUrls?: string[] } = {};
+        try { result = JSON.parse(xhr.responseText); } catch {}
+        if (xhr.status >= 200 && xhr.status < 300) {
+          const gallery = result.imageGallery || result.imageUrls || [];
+          const image = gallery[0] || "";
+          void onPatch(selected.id, { image_path: image || null, image_gallery: gallery }).finally(() => {
+            setUploadProgress(null);
+          });
+          resolve();
+        } else reject(new Error(result.error || "Photo upload failed."));
+      };
+      xhr.onerror = () => reject(new Error("Photo upload failed."));
+      xhr.send(form);
+    });
   };
 
   return <article className="cs-product-card">
@@ -102,16 +180,31 @@ function ProductCard({ variants, add, wishlist, toggleWishlist, priority }: {
         {colors.length > 1 && <div><label>Colour</label><select value={selected.color.trim()} onChange={(event) => selectColor(event.target.value)}>{colors.map((color) => <option key={color}>{color}</option>)}</select></div>}
       </div>}
       <div className="cs-product-bottom">
-        <div><strong>{money(Number(selected.selling_price))}</strong><small>{selected.stock} available</small></div>
+        <div><strong>{money(Number(selected.selling_price))}</strong>{selected.stock > 0 ? <small>{selected.stock} available</small> : <small className="cs-out-stock">Out of stock</small>}</div>
         <button className="cs-add" type="button" disabled={selected.stock < 1} onClick={() => add(selected)}>
           {selected.stock > 0 ? "+ Add" : "Sold out"}
         </button>
       </div>
+      {editMode && <div className="cs-edit-controls">
+        <label>Name<input value={editName} onChange={(event) => setEditName(event.target.value)} /></label>
+        <label>Price<input type="number" min="0" step="0.01" value={editPrice} onChange={(event) => setEditPrice(event.target.value)} /></label>
+        <label>Stock<input type="number" min="0" step="1" value={editStock} onChange={(event) => setEditStock(event.target.value)} /></label>
+        <div className="cs-edit-actions">
+          <button type="button" onClick={() => void onPatch(selected.id, { name: editName.trim(), selling_price: Number(editPrice), stock: Number(editStock) })}>Save</button>
+          <button type="button" onClick={() => void onPatch(selected.id, { active: !selected.active })}>{selected.active ? "Hide" : "Show"}</button>
+          <button type="button" className="danger" onClick={() => { if (confirm(`Delete ${selected.name}?`)) void onDelete(selected.id); }}>Delete</button>
+        </div>
+        <div className="cs-photo-actions">
+          <label>Camera<input type="file" accept="image/*" capture="environment" onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadPhoto(file).catch((error) => alert(error instanceof Error ? error.message : "Photo upload failed.")); event.target.value = ""; }} /></label>
+          <label>Gallery<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadPhoto(file).catch((error) => alert(error instanceof Error ? error.message : "Photo upload failed.")); event.target.value = ""; }} /></label>
+        </div>
+        {uploadProgress !== null && <div className="cs-upload-progress"><progress value={uploadProgress} max="100" />{uploadProgress}%{uploadPreview && <img src={uploadPreview} alt="Upload preview" />}</div>}
+      </div>}
     </div>
   </article>;
 }
 
-export default function Marketplace() {
+export default function Marketplace({ section = null }: { section?: "sports" | "nutrition" | null }) {
   const [store, setStore] = useState<Store | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const { cart, wishlist, addToCart, storageError, toggleWishlist } = useCommerce();
@@ -120,6 +213,9 @@ export default function Marketplace() {
   const [category, setCategory] = useState("All");
   const [loading, setLoading] = useState(true);
   const [quoteIndex, setQuoteIndex] = useState(0);
+  const [editMode, setEditMode] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
+  const [toast, setToast] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -147,15 +243,33 @@ export default function Marketplace() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const categories = useMemo(() => [...new Set(products.map((p) => p.category.trim() || "Other"))].sort(), [products]);
+  useEffect(() => {
+    const client = supabase;
+    if (!client) return;
+    let cancelled = false;
+    client.auth.getSession().then(async ({ data }) => {
+      const user = data.session?.user;
+      if (!user || cancelled) return;
+      const { data: membership } = await client
+        .from("memberships").select("role").eq("user_id", user.id).eq("role", "owner").limit(1).maybeSingle();
+      if (!cancelled) setIsOwner(!!membership);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  const sectionProducts = useMemo(
+    () => section ? products.filter((product) => product.section === section) : products,
+    [products, section],
+  );
+  const categories = useMemo(() => [...new Set(sectionProducts.map((p) => p.category.trim() || "Other"))].sort(), [sectionProducts]);
   const families = useMemo(() => {
     const grouped = new Map<string, Product[]>();
-    for (const product of products) {
+    for (const product of sectionProducts) {
       const key = [product.name, product.brand, product.category, product.variant].map((value) => value.trim().toLowerCase()).join("\u001f");
       grouped.set(key, [...(grouped.get(key) || []), product]);
     }
     return [...grouped.values()].map((variants) => variants.sort((a, b) => a.size.localeCompare(b.size) || a.color.localeCompare(b.color)));
-  }, [products]);
+  }, [sectionProducts]);
   const shown = useMemo(() => families.filter((variants) =>
     (category === "All" || (variants[0].category.trim() || "Other") === category) &&
     variants.some((p) => `${p.name} ${p.description || ""} ${p.brand} ${p.category} ${p.variant} ${p.size} ${p.color}`.toLowerCase().includes(search.toLowerCase()))
@@ -171,6 +285,78 @@ export default function Marketplace() {
   ];
 
   const add = (product: Product) => addToCart(product.id, product.stock);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 450, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  const ownerHeaders = async () => {
+    if (!supabase) throw new Error("Supabase configuration is missing.");
+    const { data: { session }, error } = await supabase.auth.getSession();
+    if (error || !session) throw new Error("Sign in again.");
+    return { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" };
+  };
+
+  const patchProduct = async (productId: string, patch: Partial<Product>) => {
+    if (!store) throw new Error("Store is not loaded.");
+    const previous = products;
+    setProducts((current) => current.map((product) => product.id === productId ? { ...product, ...patch } : product));
+    try {
+      const response = await fetch("/api/admin/products", {
+        method: "PATCH",
+        headers: await ownerHeaders(),
+        body: JSON.stringify({ id: productId, shopId: store.id, ...patch }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) throw new Error(result && typeof result === "object" && "error" in result && typeof result.error === "string" ? result.error : "Save failed.");
+      setToast("Saved.");
+    } catch (error) {
+      setProducts(previous);
+      setToast(error instanceof Error ? error.message : "Save failed.");
+    }
+  };
+
+  const deleteProduct = async (productId: string) => {
+    if (!store) throw new Error("Store is not loaded.");
+    const previous = products;
+    setProducts((current) => current.filter((product) => product.id !== productId));
+    try {
+      const response = await fetch("/api/admin/products", {
+        method: "DELETE",
+        headers: await ownerHeaders(),
+        body: JSON.stringify({ id: productId, shopId: store.id }),
+      });
+      if (!response.ok) throw new Error("Delete failed.");
+      setToast("Product deleted.");
+    } catch (error) {
+      setProducts(previous);
+      setToast(error instanceof Error ? error.message : "Delete failed.");
+    }
+  };
+
+  const reorder = async (event: DragEndEvent) => {
+    if (!store || !section || event.active.id === event.over?.id) return;
+    const visibleIds = shown.map((variants) => variants[0].id);
+    const oldIndex = visibleIds.indexOf(String(event.active.id));
+    const newIndex = visibleIds.indexOf(String(event.over?.id));
+    if (oldIndex < 0 || newIndex < 0) return;
+    const reorderedFamilies = arrayMove(shown, oldIndex, newIndex);
+    const reorderedIds = reorderedFamilies.map((variants) => variants[0].id);
+    const rank = new Map(reorderedIds.map((id, index) => [id, index * 10]));
+    setProducts((current) => current.map((product) => rank.has(product.id) ? { ...product, sort_order: rank.get(product.id) || 0 } : product));
+    try {
+      const response = await fetch("/api/admin/products/reorder", {
+        method: "PATCH",
+        headers: await ownerHeaders(),
+        body: JSON.stringify({ shopId: store.id, section, category: category === "All" ? undefined : category, ids: reorderedIds }),
+      });
+      if (!response.ok) throw new Error("Order save failed.");
+      setToast("Order saved.");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Order save failed.");
+    }
+  };
 
   return <main className="marketplace city-sports" onPointerMove={(event) => {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -178,15 +364,28 @@ export default function Marketplace() {
     event.currentTarget.style.setProperty("--spot-y", `${event.clientY - bounds.top}px`);
   }}>
     <div className="cs-ambient" aria-hidden="true"><span className="cs-blob cs-blob-one" /><span className="cs-blob cs-blob-two" /><span className="cs-blob cs-blob-three" /></div>
+    {isOwner && <button type="button" className={`cs-edit-toggle${editMode ? " active" : ""}`} onClick={() => setEditMode((current) => !current)}>{editMode ? "✓ Edit Mode" : "Edit Mode"}</button>}
+    {toast && <button type="button" className="cs-toast" onClick={() => setToast("")}>{toast}</button>}
     <header className="cs-header">
       <div className="cs-nav">
         <a className="cs-logo" href="#top"><span className="cs-logo-mark">🏆</span><b>CITY <em>SPORTS</em></b></a>
         <nav className="cs-nav-links" aria-label="Main navigation">
+          <Link href="/sports" className={section === "sports" ? "active" : ""}>Sports</Link>
+          <Link href="/nutrition" className={section === "nutrition" ? "active" : ""}>Nutrition</Link>
           <a href="#shop">Gear</a><Link href="/cart">Cart ({itemCount})</Link><Link href="/cart#wishlist">Wishlist ({wishlist.length})</Link><a href="#location">Location</a><a href="#how">How to order</a><a href="#about">About</a><a href="#faq">FAQ</a><a href="#contact">Contact</a>
         </nav>
         {itemCount > 0 && <Link className="cs-header-cart" href="/cart">Cart <span>{itemCount}</span></Link>}
       </div>
     </header>
+
+    {section === null && <section className="cs-section-cards" aria-label="Shop sections">
+      <Link href="/sports" className="cs-section-card">
+        <span>🏆</span><div><small>Sports gear</small><b>Sports</b></div><em>Explore</em>
+      </Link>
+      <Link href="/nutrition" className="cs-section-card">
+        <span>💪</span><div><small>Fitness supplements</small><b>Nutrition</b></div><em>Explore</em>
+      </Link>
+    </section>}
 
     <section className="cs-hero" id="top">
       <div className="cs-hero-copy">
@@ -221,9 +420,15 @@ export default function Marketplace() {
       {storageError && <p className="cs-message cs-error" role="alert">{storageError}</p>}
       {loading ? <div className="cs-product-grid cs-skeleton-grid" role="status" aria-label="Loading products" aria-busy="true">
         {Array.from({ length: 6 }, (_, index) => <ProductSkeleton key={index} />)}
-      </div> : shown.length ? <div className="cs-product-grid">
-        {shown.map((variants, index) => <ProductCard key={variants[0].id} variants={variants} add={add} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={index === 0} />)}
-      </div> : <div className="cs-empty">{products.length ? "😕 Koi product nahi mila." : "No products are currently available."}</div>}
+      </div> : shown.length ? <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => void reorder(event)}>
+        <SortableContext items={shown.map((variants) => variants[0].id)} strategy={verticalListSortingStrategy}>
+          <div className="cs-product-grid">
+            {shown.map((variants, index) => <SortableProductCard key={variants[0].id} id={variants[0].id} enabled={editMode && !!section}>
+              <ProductCard variants={variants} add={add} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={index === 0} editMode={editMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />
+            </SortableProductCard>)}
+          </div>
+        </SortableContext>
+      </DndContext> : <div className="cs-empty">{sectionProducts.length ? "😕 Koi product nahi mila." : "No products are currently available."}</div>}
     </section>
 
     <div className="cs-features">

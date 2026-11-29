@@ -1,7 +1,24 @@
 import { supabase } from "@/lib/supabase";
 
 export type Store = { id: string; name: string; slug: string; gst_enabled: boolean; gst_rate: number; online_enabled: boolean };
-export type Product = { id: string; name: string; description: string; brand: string; category: string; variant: string; size: string; color: string; selling_price: number; stock: number; image_path: string | null; image_gallery: string[] };
+export type Product = {
+  id: string;
+  name: string;
+  description: string;
+  brand: string;
+  category: string;
+  section: "sports" | "nutrition";
+  variant: string;
+  size: string;
+  color: string;
+  selling_price: number;
+  stock: number;
+  image_path: string | null;
+  image_gallery: string[];
+  featured: boolean;
+  sort_order: number;
+  active: boolean;
+};
 type MarketplaceCatalog = { store: Store; products: Product[] };
 
 let cachedCatalog: { value: MarketplaceCatalog; expiresAt: number } | null = null;
