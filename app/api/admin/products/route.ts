@@ -72,6 +72,63 @@ export async function PATCH(request: Request) {
   return NextResponse.json({ product: data });
 }
 
+export async function POST(request: Request) {
+  const context = getOwnerContext(request);
+  if ("error" in context) return context.error;
+  const { data: { user }, error: authError } = await context.client.auth.getUser(context.tokenMatch[1]);
+  if (authError || !user) return failure("Your session has expired. Sign in again.", 401);
+
+  const body = await request.json() as {
+    shopId?: string;
+    name?: string;
+    brand?: string;
+    category?: string;
+    section?: "sports" | "nutrition";
+    selling_price?: number;
+    stock?: number;
+  };
+  if (!body.shopId || !body.name?.trim() || !body.category?.trim()) {
+    return failure("Shop, product name and category are required.", 400);
+  }
+  if (body.section !== "sports" && body.section !== "nutrition") {
+    return failure("Choose a valid product section.", 400);
+  }
+  if (typeof body.selling_price !== "number" || !Number.isFinite(body.selling_price) || body.selling_price < 0) {
+    return failure("Enter a valid product price.", 400);
+  }
+  if (typeof body.stock !== "number" || !Number.isSafeInteger(body.stock) || body.stock < 0) {
+    return failure("Enter a valid stock quantity.", 400);
+  }
+
+  const { data: membership, error: membershipError } = await context.client
+    .from("memberships").select("role").eq("shop_id", body.shopId).eq("user_id", user.id).eq("role", "owner").maybeSingle();
+  if (membershipError || !membership) return failure("Only the shop owner can add products.", 403);
+
+  const { data, error } = await context.client.from("products").insert({
+    shop_id: body.shopId,
+    name: body.name.trim(),
+    brand: body.brand?.trim() || "",
+    category: body.category.trim(),
+    section: body.section,
+    description: "",
+    variant: "",
+    size: "",
+    color: "",
+    sku: null,
+    purchase_price: 0,
+    selling_price: body.selling_price,
+    stock: body.stock,
+    low_stock_at: 5,
+    active: true,
+    image_path: null,
+    image_gallery: [],
+    featured: false,
+    sort_order: 0,
+  }).select("*").single();
+  if (error) return failure(error.message, 500);
+  return NextResponse.json({ product: data }, { status: 201 });
+}
+
 export async function DELETE(request: Request) {
   const context = getOwnerContext(request);
   if ("error" in context) return context.error;

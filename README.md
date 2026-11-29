@@ -28,11 +28,17 @@ Settings supports JSON backup and restore, including backups from the previous H
 
 ## Sports and Nutrition sections
 
-The public store has `/sports` and `/nutrition` routes plus entry cards on the homepage. Products use a `section` value of `sports` or `nutrition`, and public catalog queries only return active products. Run Supabase migrations in filename order, including `014_sections_sort_order.sql`.
+The public store has `/sports` and `/nutrition` routes plus a Sports/Nutrition button switcher between the homepage hero and catalog. Products use a `section` value of `sports` or `nutrition`, and public catalog queries only return active products. Run Supabase migrations in filename order, including `014_sections_sort_order.sql`.
 
 ### Owner Edit Mode
 
-Sign in at `/admin`, then open `/`, `/sports`, or `/nutrition`. Owners see a floating **Edit Mode** button. With it enabled, cards support inline name/price/stock edits, hide/show, confirmed delete, camera/gallery photo upload, and touch drag reorder. Reorder is limited to the currently visible section/category.
+Sign in at `/admin`, then open `/`, `/sports`, or `/nutrition`. Owners see a floating **Edit Mode** button. With it enabled, cards support inline name/price/stock edits, hide/show, confirmed delete, camera/gallery photo upload, and touch drag reorder. Reorder is limited to the currently visible section/category. The **Add product** button appears between the hero and catalog while Edit Mode is on.
+
+### Customer account and permissions
+
+The top-right Account menu supports Google sign-in and displays the customer's Google profile. Enable Google under **Supabase → Authentication → Providers**, configure the Google OAuth client, and add your local/deployed site URLs under **Authentication → URL Configuration** (including redirect URLs such as `http://localhost:3000` and `https://citysports.vercel.app`). Google login creates/signs in a customer account; it does not grant shop-admin access. Existing owner access remains controlled by shop membership.
+
+Notification and location permissions are requested only after the customer taps their respective Account menu buttons. Location is used on-device to open directions to the store. If notifications are enabled, the browser shows an order-received notification after the customer submits a request; this does not set up background push notifications.
 
 ### Category report and nutrition import
 
@@ -56,7 +62,8 @@ The import merges products by product id and does not delete existing products. 
 
 ## Manual test checklist
 
-- Customer: open `/`, `/sports`, and `/nutrition`; confirm section cards, category/search filters, active-only products, out-of-stock badges, and no cross-section leakage.
-- Admin: sign in at `/admin`, open a public section, confirm **Edit Mode** is visible only to the owner and can update name, price, stock, photo, visibility, and delete.
-- Mobile: test camera/gallery upload, compressed preview, long-press drag reorder, header section switcher, and two-column cards.
+- Customer: open `/`, `/sports`, and `/nutrition`; confirm the section switcher, category/search filters, active-only products, out-of-stock badges, and no cross-section leakage.
+- Admin: sign in at `/admin`, open a public section, confirm **Edit Mode** can add a product and update name, price, stock, photo, visibility, delete, and order.
+- Account: configure Supabase Google OAuth, test sign-in/profile, opt-in notification/location controls, and confirm location is not requested automatically.
+- Mobile: test camera/gallery upload, compressed preview, long-press drag reorder, header section switcher, profile/cart buttons, and two-column cards.
 - Data: run the category dry-run, review its report, then apply only after approval; run nutrition import dry-run before apply.

@@ -2,10 +2,12 @@
 
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { isCloudinaryImageUrl, optimizedProductImageUrl } from "@/lib/product-image";
 import { useCommerce } from "@/components/CommerceProvider";
 import { loadMarketplaceCatalog, money, productLabel, type Product, type Store } from "@/lib/marketplace";
+import CustomerAccountMenu from "@/components/CustomerAccountMenu";
 
 type AppliedCoupon = { code: string; discount_amount: number };
 
@@ -43,6 +45,20 @@ export default function CartPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+
+  useEffect(() => {
+    if (!supabase) return;
+    const fillName = (sessionUser: User | null) => {
+      const profileName = sessionUser?.user_metadata?.full_name || sessionUser?.user_metadata?.name;
+      if (typeof profileName === "string" && profileName.trim()) {
+        setName((current) => current || profileName.trim());
+      }
+    };
+    void supabase.auth.getSession().then(({ data }) => fillName(data.session?.user || null));
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => fillName(session?.user || null));
+    return () => listener.subscription.unsubscribe();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -156,6 +172,13 @@ export default function CartPage() {
       setAppliedCoupon(null);
       setCouponMessage("");
       setSuccess("Order received. The shop will confirm stock and contact you to arrange payment/delivery.");
+      if ("Notification" in window && Notification.permission === "granted") {
+        try {
+          new Notification("City Sports", { body: "Order request received. The shop will contact you soon." });
+        } catch {
+          setError("Order received, but the browser notification could not be shown.");
+        }
+      }
       try {
         const catalog = await loadMarketplaceCatalog({ refresh: true });
         setProducts(catalog.products);
@@ -175,8 +198,12 @@ export default function CartPage() {
       <div className="cs-nav">
         <Link className="cs-logo" href="/"><span className="cs-logo-mark">🏆</span><b>CITY <em>SPORTS</em></b></Link>
         <nav className="cs-nav-links" aria-label="Main navigation">
-          <Link href="/#shop">Gear</Link><Link href="/cart">Cart ({cart.reduce((sum, item) => sum + item.quantity, 0)})</Link><a href="#wishlist">Wishlist ({wishlist.length})</a><Link href="/#location">Location</Link>
+          <Link href="/sports">Sports</Link><Link href="/nutrition">Nutrition</Link><a href="#wishlist">Wishlist ({wishlist.length})</a><Link href="/#location">Location</Link>
         </nav>
+        <div className="cs-header-actions">
+          <CustomerAccountMenu />
+          <Link className="cs-header-cart" href="/cart" aria-label={`Open cart, ${itemCount} items`}>🛒 <span>{itemCount}</span></Link>
+        </div>
       </div>
     </header>
 
@@ -188,6 +215,7 @@ export default function CartPage() {
       {!ready || loading ? <CartSkeleton /> : cart.length ? <>
         <div className="cs-checkout-grid">
           <div className="cs-cart-items">
+            <div className="cs-cart-list-heading"><strong>{itemCount} {itemCount === 1 ? "item" : "items"}</strong><button type="button" onClick={() => { if (confirm("Remove all items from your cart?")) clearCart(); }}>Clear cart</button></div>
             {cart.map((item) => {
               const product = products.find((entry) => entry.id === item.product_id);
               if (!product) return <div className="cs-cart-item cs-unavailable" key={item.product_id}>
@@ -198,6 +226,7 @@ export default function CartPage() {
                 <div className="cs-cart-item-image">{isCloudinaryImageUrl(product.image_path) ? <img src={optimizedProductImageUrl(product.image_path, 240)} alt="" decoding="async" /> : "🏅"}</div>
                 <div className="cs-cart-item-copy">
                   <h3>{productLabel(product)}</h3>
+                  <small className="cs-cart-category">{product.section === "nutrition" ? "Nutrition" : "Sports"} · {product.category}</small>
                   {product.description?.trim() && <p>{product.description}</p>}
                   <span>{money(Number(product.selling_price) * item.quantity)}</span>
                   {item.quantity > product.stock && <p className="cs-stock-warning">Only {product.stock} currently available. Adjust the quantity to continue.</p>}
@@ -213,7 +242,7 @@ export default function CartPage() {
             <Link className="cs-continue-shopping" href="/#shop">← Continue shopping</Link>
           </div>
           <form className="cs-cart-footer" onSubmit={submitOrder}>
-            <h2>Order summary</h2>
+            <h2>Order summary <small>({itemCount} {itemCount === 1 ? "item" : "items"})</small></h2>
             <div className="cs-coupon-entry">
               <label htmlFor="coupon-code">Coupon code</label>
               <div className="cs-coupon-controls">
@@ -236,7 +265,7 @@ export default function CartPage() {
             <small>No online payment is collected. The shop will contact you to confirm your order.</small>
           </form>
         </div>
-      </> : <div className="cs-cart-empty"><span>🛒</span><p>Your cart is empty.<br /><Link href="/#shop">Browse the collection</Link> to add some gear.</p></div>}
+      </> : <div className="cs-cart-empty"><span>🛒</span><p>Your cart is empty.<br /><Link href="/sports">Browse sports</Link> or <Link href="/nutrition">nutrition</Link> products.</p></div>}
     </section>
 
     <section className="cs-section cs-wishlist-section" id="wishlist" aria-labelledby="wishlist-title">

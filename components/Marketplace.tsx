@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { DndContext, DragEndEvent, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -11,6 +11,7 @@ import { loadMarketplaceCatalog, money, productLabel, type Product, type Store }
 import { productSlug } from "@/lib/product-slug";
 import StoreMap from "@/components/StoreMap";
 import { supabase } from "@/lib/supabase";
+import CustomerAccountMenu from "@/components/CustomerAccountMenu";
 
 function ProductGallery({ product, priority }: { product: Pick<Product, "id" | "name" | "image_path" | "image_gallery">; priority: boolean }) {
   const images = [...new Set((product.image_gallery || []).filter(isCloudinaryImageUrl))];
@@ -79,6 +80,9 @@ async function compressProductImage(file: File): Promise<File> {
   });
   return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".webp", { type: "image/webp" });
 }
+
+const nutritionProductCategories = ["Whey Protein", "Plant Protein", "Creatine", "Pre-Workout", "BCAA/EAA", "Mass Gainer", "Vitamins", "Omega-3", "Herbal"];
+const sportsProductCategories = ["Cricket", "Football", "Badminton", "Tennis", "Gym & Fitness", "Sports Equipment", "Balls", "Bats", "Sportswear & Clothing", "Footwear", "Accessories"];
 
 function ProductCard({ variants, add, wishlist, toggleWishlist, priority, editMode, shopId, onPatch, onDelete }: {
   variants: Product[];
@@ -216,6 +220,15 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
   const [editMode, setEditMode] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const [toast, setToast] = useState("");
+  const [showAddProduct, setShowAddProduct] = useState(false);
+  const [newProduct, setNewProduct] = useState({
+    name: "",
+    brand: "",
+    section: (section || "sports") as "sports" | "nutrition",
+    category: "",
+    selling_price: "",
+    stock: "",
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -245,17 +258,29 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
 
   useEffect(() => {
     const client = supabase;
-    if (!client) return;
+    if (!client || !store?.id) {
+      setIsOwner(false);
+      return;
+    }
     let cancelled = false;
-    client.auth.getSession().then(async ({ data }) => {
-      const user = data.session?.user;
-      if (!user || cancelled) return;
+    const checkOwner = async (userId?: string) => {
+      if (!userId) {
+        setIsOwner(false);
+        return;
+      }
       const { data: membership } = await client
-        .from("memberships").select("role").eq("user_id", user.id).eq("role", "owner").limit(1).maybeSingle();
+        .from("memberships").select("role").eq("shop_id", store.id).eq("user_id", userId).eq("role", "owner").maybeSingle();
       if (!cancelled) setIsOwner(!!membership);
+    };
+    void client.auth.getSession().then(({ data }) => checkOwner(data.session?.user.id));
+    const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
+      void checkOwner(session?.user.id);
     });
-    return () => { cancelled = true; };
-  }, []);
+    return () => {
+      cancelled = true;
+      listener.subscription.unsubscribe();
+    };
+  }, [store?.id]);
 
   const sectionProducts = useMemo(
     () => section ? products.filter((product) => product.section === section) : products,
@@ -335,6 +360,41 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
     }
   };
 
+  const createProduct = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!store) return;
+    try {
+      const response = await fetch("/api/admin/products", {
+        method: "POST",
+        headers: await ownerHeaders(),
+        body: JSON.stringify({
+          shopId: store.id,
+          name: newProduct.name,
+          brand: newProduct.brand,
+          section: newProduct.section,
+          category: newProduct.category,
+          selling_price: Number(newProduct.selling_price),
+          stock: Number(newProduct.stock),
+        }),
+      });
+      const result = await response.json() as { error?: string; product?: Product };
+      if (!response.ok || !result.product) throw new Error(result.error || "Product could not be added.");
+      setProducts((current) => [...current, result.product!]);
+      setToast("Product added.");
+      setShowAddProduct(false);
+      setNewProduct({
+        name: "",
+        brand: "",
+        section: section || "sports",
+        category: "",
+        selling_price: "",
+        stock: "",
+      });
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Product could not be added.");
+    }
+  };
+
   const reorder = async (event: DragEndEvent) => {
     if (!store || !section || event.active.id === event.over?.id) return;
     const visibleIds = shown.map((variants) => variants[0].id);
@@ -357,6 +417,9 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
       setToast(error instanceof Error ? error.message : "Order save failed.");
     }
   };
+  const newProductCategories = newProduct.section === "nutrition"
+    ? nutritionProductCategories
+    : [...new Set([...sportsProductCategories, ...products.filter((product) => product.section === "sports").map((product) => product.category.trim()).filter(Boolean)])].sort();
 
   return <main className="marketplace city-sports" onPointerMove={(event) => {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -372,20 +435,14 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
         <nav className="cs-nav-links" aria-label="Main navigation">
           <Link href="/sports" className={section === "sports" ? "active" : ""}>Sports</Link>
           <Link href="/nutrition" className={section === "nutrition" ? "active" : ""}>Nutrition</Link>
-          <a href="#shop">Gear</a><Link href="/cart">Cart ({itemCount})</Link><Link href="/cart#wishlist">Wishlist ({wishlist.length})</Link><a href="#location">Location</a><a href="#how">How to order</a><a href="#about">About</a><a href="#faq">FAQ</a><a href="#contact">Contact</a>
+          <a href="#shop">Gear</a><Link href="/cart#wishlist">Wishlist ({wishlist.length})</Link><a href="#location">Location</a><a href="#how">How to order</a><a href="#about">About</a><a href="#faq">FAQ</a><a href="#contact">Contact</a>
         </nav>
-        {itemCount > 0 && <Link className="cs-header-cart" href="/cart">Cart <span>{itemCount}</span></Link>}
+        <div className="cs-header-actions">
+          <CustomerAccountMenu />
+          <Link className="cs-header-cart" href="/cart" aria-label={`Open cart, ${itemCount} items`}>🛒 <span>{itemCount}</span></Link>
+        </div>
       </div>
     </header>
-
-    {section === null && <section className="cs-section-cards" aria-label="Shop sections">
-      <Link href="/sports" className="cs-section-card">
-        <span>🏆</span><div><small>Sports gear</small><b>Sports</b></div><em>Explore</em>
-      </Link>
-      <Link href="/nutrition" className="cs-section-card">
-        <span>💪</span><div><small>Fitness supplements</small><b>Nutrition</b></div><em>Explore</em>
-      </Link>
-    </section>}
 
     <section className="cs-hero" id="top">
       <div className="cs-hero-copy">
@@ -402,6 +459,33 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
         <span className="cs-orb cs-orb-one">⚽</span><span className="cs-orb cs-orb-two">🏸</span><span className="cs-orb cs-orb-three">🏀</span><span className="cs-orb cs-orb-four">🥊</span>
       </div>
     </section>
+
+    <div className="cs-section-switcher" aria-label="Shop section">
+      <Link href="/sports" className={section === "sports" ? "active" : ""}>🏆 Sports</Link>
+      <Link href="/nutrition" className={section === "nutrition" ? "active" : ""}>💪 Nutrition</Link>
+      {isOwner && editMode && <button type="button" className="cs-add-product-button" onClick={() => setShowAddProduct(true)}>＋ Add product</button>}
+    </div>
+
+    {showAddProduct && <div className="cs-modal-backdrop" role="presentation" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) setShowAddProduct(false);
+    }}>
+      <form className="cs-add-product-modal" onSubmit={(event) => void createProduct(event)} aria-label="Add product">
+        <div className="cs-modal-heading"><div><small>Owner tools</small><h2>Add product</h2></div><button type="button" aria-label="Close" onClick={() => setShowAddProduct(false)}>×</button></div>
+        <label>Product name<input required maxLength={120} value={newProduct.name} onChange={(event) => setNewProduct((current) => ({ ...current, name: event.target.value }))} /></label>
+        <label>Brand<input maxLength={80} value={newProduct.brand} onChange={(event) => setNewProduct((current) => ({ ...current, brand: event.target.value }))} /></label>
+        <label>Section<select value={newProduct.section} onChange={(event) => setNewProduct((current) => ({ ...current, section: event.target.value === "nutrition" ? "nutrition" : "sports", category: "" }))}>
+          <option value="sports">Sports</option><option value="nutrition">Nutrition</option>
+        </select></label>
+        <label>Category<select required value={newProduct.category} onChange={(event) => setNewProduct((current) => ({ ...current, category: event.target.value }))}>
+          <option value="">Select category</option>{newProductCategories.map((item) => <option key={item} value={item}>{item}</option>)}
+        </select></label>
+        <div className="cs-modal-row">
+          <label>Selling price<input required type="number" min="0" step="0.01" value={newProduct.selling_price} onChange={(event) => setNewProduct((current) => ({ ...current, selling_price: event.target.value }))} /></label>
+          <label>Opening stock<input required type="number" min="0" step="1" value={newProduct.stock} onChange={(event) => setNewProduct((current) => ({ ...current, stock: event.target.value }))} /></label>
+        </div>
+        <div className="cs-modal-actions"><button type="button" onClick={() => setShowAddProduct(false)}>Cancel</button><button type="submit">Add product</button></div>
+      </form>
+    </div>}
 
     <div className="cs-marquee" aria-hidden="true"><div>
       <span>🏏 CRICKET</span><span>⚽ FOOTBALL</span><span>🏸 BADMINTON</span><span>🏀 BASKETBALL</span><span>🏋️ GYM EQUIPMENT</span><span>👕 SPORTSWEAR</span><span>👟 SHOES</span>

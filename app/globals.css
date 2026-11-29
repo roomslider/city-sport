@@ -144,8 +144,6 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
 .total { font-size: 22px; font-weight: 700; }
 .mobile-only { display: none; }
 @media (max-width: 600px) {
-  .cs-section-cards { grid-template-columns: 1fr; gap: 10px; margin-top: 12px; padding: 0 16px; }
-  .cs-section-card { min-height: 92px; }
   main { padding: 10px; }
   .row { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
   .mobile-only { display: block; }
@@ -1068,13 +1066,33 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
 }
 .cs-whatsapp:disabled { opacity: .6; cursor: wait; }
 .cs-cart-footer > small { display: block; margin-top: 8px; color: var(--muted); font-size: 11px; text-align: center; }
-.cs-section-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 1180px; margin: 24px auto 0; padding: 0 24px; }
-.cs-section-card { display: flex; align-items: center; gap: 14px; min-height: 112px; padding: 18px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--text); box-shadow: 0 12px 35px rgba(20, 25, 35, .08); }
-.cs-section-card > span { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 16px; background: var(--soft); font-size: 30px; }
-.cs-section-card div { display: grid; gap: 2px; flex: 1; }
-.cs-section-card small { color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
-.cs-section-card b { font-family: "Bebas Neue", sans-serif; font-size: 34px; letter-spacing: .03em; }
-.cs-section-card em { color: var(--red); font-style: normal; font-weight: 800; }
+.cs-header-actions { position: relative; display: flex; flex: none; align-items: center; gap: 8px; }
+.cs-profile-button { display: inline-flex; min-height: 42px; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--white); cursor: pointer; font: 700 13px "Barlow Condensed", sans-serif; letter-spacing: .7px; }
+.cs-profile-button img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; }
+.cs-profile-button > span:first-child { display: grid; width: 26px; height: 26px; place-items: center; border-radius: 50%; background: var(--panel2); font-size: 18px; }
+.cs-account-menu { position: absolute; top: calc(100% + 10px); right: 0; z-index: 100; display: grid; width: min(300px, calc(100vw - 28px)); gap: 9px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: #17171c; color: var(--white); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+.cs-account-menu strong { overflow-wrap: anywhere; }
+.cs-account-menu small { color: var(--muted); overflow-wrap: anywhere; }
+.cs-account-menu button, .cs-account-menu a { min-height: 40px; display: flex; align-items: center; justify-content: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); color: var(--white); cursor: pointer; font-size: 13px; font-weight: 700; text-align: center; text-decoration: none; }
+.cs-account-menu button:disabled { opacity: .6; cursor: default; }
+.cs-header-cart { min-width: 48px; min-height: 42px; justify-content: center; border-radius: 999px; padding: 8px 12px; }
+.cs-section-switcher { position: relative; z-index: 2; display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; max-width: 1240px; margin: 0 auto; padding: 14px 22px 22px; }
+.cs-section-switcher a, .cs-add-product-button { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--cream); cursor: pointer; font: 700 16px "Barlow Condensed", sans-serif; letter-spacing: .7px; text-decoration: none; transition: background .2s, border-color .2s, transform .2s; }
+.cs-section-switcher a:hover, .cs-add-product-button:hover { transform: translateY(-1px); border-color: var(--red); }
+.cs-section-switcher a.active { border-color: var(--red); background: var(--red); color: #fff; }
+.cs-add-product-button { border-color: rgba(37,194,97,.55); background: #153322; color: #d7ffe4; }
+.cs-modal-backdrop { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.75); }
+.cs-add-product-modal { display: grid; gap: 12px; width: min(460px, 100%); max-height: min(90vh, 760px); overflow: auto; padding: 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); color: var(--white); box-shadow: 0 24px 80px rgba(0,0,0,.5); }
+.cs-modal-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.cs-modal-heading small { color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+.cs-modal-heading h2 { margin: 0; font: 32px/.95 "Bebas Neue", sans-serif; }
+.cs-modal-heading > button { width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 50%; background: var(--panel2); color: var(--white); font-size: 24px; cursor: pointer; }
+.cs-add-product-modal label { display: grid; gap: 5px; color: var(--muted); font-weight: 700; }
+.cs-add-product-modal input, .cs-add-product-modal select { min-height: 42px; background: #101014; color: var(--white); }
+.cs-modal-row { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+.cs-modal-actions { display: flex; gap: 8px; justify-content: flex-end; padding-top: 4px; }
+.cs-modal-actions button { min-height: 42px; padding: 0 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); color: var(--white); cursor: pointer; font-weight: 700; }
+.cs-modal-actions button[type="submit"] { border-color: var(--red); background: var(--red); }
 .cs-nav-links a.active { color: var(--red); }
 .cs-out-stock { color: #c22f2f !important; font-weight: 800; }
 .cs-edit-toggle { position: fixed; right: 18px; bottom: 18px; z-index: 80; min-height: 48px; padding: 0 18px; border: 0; border-radius: 999px; background: #17191f; color: #fff; font-weight: 800; box-shadow: 0 10px 30px rgba(0,0,0,.24); }
@@ -1095,6 +1113,10 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
 .cs-upload-progress { display: grid; gap: 5px; color: var(--muted); font-size: 12px; }
 .cs-upload-progress progress { width: 100%; }
 .cs-upload-progress img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; }
+.cs-cart-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; color: var(--white); }
+.cs-cart-list-heading button { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); color: var(--muted); cursor: pointer; font-size: 12px; }
+.cs-cart-category { display: block; margin: 2px 0 5px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+.cs-cart-footer h2 small { color: var(--muted); font: 500 13px "Barlow", sans-serif; letter-spacing: 0; }
 @media (max-width: 860px) {
   .cs-hero { grid-template-columns: 1fr; padding-top: 56px; }
   .cs-hero-art { height: 320px; }
@@ -1105,6 +1127,7 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
   .cs-checkout-grid { grid-template-columns: 1fr; }
   .cs-cart-section .cs-cart-footer { position: static; max-width: 680px; margin: 0 auto; }
   .cs-nav { padding-bottom: 8px; }
+  .cs-header-actions { order: 2; margin-left: auto; }
   .city-sports nav.cs-nav-links { order: 3; width: 100%; gap: 22px; overflow-x: auto; padding: 6px 0 4px; scrollbar-width: none; }
   .cs-nav-links::-webkit-scrollbar { display: none; }
   .cs-nav-links a { flex: none; white-space: nowrap; }
@@ -1115,6 +1138,14 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
 }
 @media (max-width: 600px) {
   .cs-nav { padding: 10px 14px 8px; }
+  .cs-section-switcher { padding: 8px 14px 18px; gap: 7px; }
+  .cs-section-switcher a, .cs-add-product-button { min-height: 42px; padding: 0 14px; font-size: 15px; }
+  .cs-header-actions { gap: 6px; }
+  .cs-profile-label { display: none; }
+  .cs-profile-button { width: 42px; justify-content: center; padding: 6px; }
+  .cs-account-menu { right: 0; }
+  .cs-add-product-modal { padding: 16px; }
+  .cs-modal-row { grid-template-columns: 1fr; }
   .cs-logo b { font-size: 28px; }
   .cs-logo-mark { width: 38px; height: 38px; }
   .cs-header-cart { padding: 8px 12px; }
