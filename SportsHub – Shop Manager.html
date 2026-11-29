@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SportsHub – Shop Manager</title>
+<style>
+:root{--bg:#f4efe4;--card:#fbf8f1;--ink:#33302a;--mut:#7b7466;--line:#e2dac9;--acc:#4f6f9a;--acc2:#b9722f;--bad:#b5524a;--ok:#4a7c8c;--soft:#e8e2d3;--onacc:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1c1b19;--card:#252320;--ink:#e6e0d4;--mut:#a29a8b;--line:#38352f;--acc:#86a6d1;--acc2:#d49a5c;--bad:#e08b82;--ok:#7fb0bf;--soft:#302e2a;--onacc:#16202e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1c1b19;--card:#252320;--ink:#e6e0d4;--mut:#a29a8b;--line:#38352f;--acc:#86a6d1;--acc2:#d49a5c;--bad:#e08b82;--ok:#7fb0bf;--soft:#302e2a;--onacc:#16202e;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+header h1{margin:0;font-size:18px}header small{color:var(--mut)}
+nav{display:flex;gap:4px;padding:8px 12px;overflow-x:auto;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+nav button{border:0;background:none;color:var(--mut);padding:8px 13px;border-radius:8px;font-weight:600;cursor:pointer;white-space:nowrap;font-size:14px}
+nav button.on{background:var(--soft);color:var(--acc)}
+main{max-width:1050px;margin:0 auto;padding:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.stat .l{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.5px}.stat .v{font-size:21px;font-weight:700;margin-top:2px}
+.good{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--acc2)}
+h2{margin:0 0 10px;font-size:16px}
+.tbl{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px 6px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.4px}.r{text-align:right}
+input,select,textarea{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
+label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:10px;align-items:end}
+.btn{border:0;background:var(--acc);color:var(--onacc);padding:9px 14px;border-radius:8px;font-weight:600;cursor:pointer;font-size:14px;text-decoration:none;display:inline-block}
+.btn.alt{background:var(--soft);color:var(--acc)}.btn.red{background:none;color:var(--bad);padding:4px 8px}.btn.sm{padding:4px 9px;font-size:12px}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600;background:var(--soft);color:var(--ok)}
+.tag.low{color:var(--acc2)}.tag.out,.tag.due{color:var(--bad)}.tag.b{color:var(--acc)}
+.bar{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}.bar>*{flex:1;min-width:130px}
+.seg{display:flex;gap:6px;margin-bottom:12px}.seg .btn{flex:1}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);width:min(440px,92vw);padding:18px}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.empty{color:var(--mut);text-align:center;padding:16px}
+.auth{max-width:380px;margin:8vh auto}
+</style></head><body>
+<header id="hd"></header><nav id="nav" hidden></nav><main id="app"></main>
+
+<dialog id="dlg"><h2 id="dt">Product</h2>
+<div class="row"><div><label>Name</label><input id="pn"></div><div><label>Category</label><input id="pc" list="cats" placeholder="Cricket, Gym..."><datalist id="cats"></datalist></div></div>
+<div class="row"><div><label>Cost price (₹)</label><input id="pcost" type="number" min="0"></div><div><label>Selling price (₹)</label><input id="pp" type="number" min="0"></div></div>
+<div class="row"><div><label>Stock qty</label><input id="ps" type="number" min="0"></div><div><label>Low-stock alert at</label><input id="pm" type="number" min="0"></div></div>
+<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn alt" onclick="dlg.close()">Cancel</button><button class="btn" onclick="saveProduct()">Save</button></div></dialog>
+<dialog id="edlg" style="width:min(560px,94vw)"><div id="edb"></div></dialog>
+
+<script>
+const KEY='sportshub_v2',$=id=>document.getElementById(id);
+const inr=n=>'₹'+Math.round(Number(n)||0).toLocaleString('en-IN');
+const z=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())};
+const nowT=()=>{const d=new Date();let h=d.getHours();const ap=h>=12?'PM':'AM';h=h%12||12;return z(h)+':'+z(d.getMinutes())+' '+ap};
+const fd=d=>d.split('-').reverse().join('-');
+const clk=()=>{const e=document.getElementById('clk');if(e)e.textContent=new Date().toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true})};
+setInterval(clk,1000);
+const uid=()=>Math.random().toString(36).slice(2,9);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const okMob=m=>/^[6-9]\d{9}$/.test(m);
+const paidOf=s=>s.pay.reduce((a,p)=>a+p.amt,0);
+let DB=null;try{DB=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+let unlocked=false;try{unlocked=sessionStorage.getItem('ssh')==='1'}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){alert('Could not save: browser storage blocked')}};
+async function H(p,salt){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+p));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){return btoa(salt+p)}}
+let ld=today(),ES=null,tab='dash',cart=[],editId=null,mode='single',q='',catF='',lq='',lf='all',cq='';
+const tabs=[['dash','Dashboard'],['inv','Inventory'],['sell','Sell'],['led','Transactions'],['cust','Customers'],['exp','Expenses'],['bk','Backup &amp; Settings']];
+
+/* ---------- auth ---------- */
+function auth(){
+ $('nav').hidden=true;
+ $('hd').innerHTML='<div><h1>🏅 SportsHub</h1><small>Inventory &amp; Accounts</small></div><span id="clk" style="color:var(--mut);font-size:13px"></span>';
+ if(!DB){$('app').innerHTML=`<div class="card auth"><h2>Set up your shop</h2><div class="row"><div><label>Shop name</label><input id="a1"></div></div><div class="row"><div><label>Create password (min 4 chars)</label><input id="a2" type="password"></div><div><label>Confirm password</label><input id="a3" type="password"></div></div><button class="btn" onclick="setup()">Create shop</button><p style="color:var(--mut);font-size:12px">Everything is stored only on this device, in this browser.</p></div>`;return}
+ $('app').innerHTML=`<div class="card auth"><h2>${esc(DB.shop.name)} – Login</h2><div class="row"><div><label>Password</label><input id="a2" type="password" onkeydown="if(event.key==='Enter')login()"></div></div><button class="btn" onclick="login()">Login</button> <button class="btn red sm" onclick="forgot()">Forgot password?</button></div>`;
+}
+async function setup(){
+ const n=$('a1').value.trim(),p=$('a2').value;
+ if(!n)return alert('Enter shop name');if(p.length<4)return alert('Password must be at least 4 characters');if(p!==$('a3').value)return alert('Passwords do not match');
+ const salt=uid()+uid();DB={shop:{name:n,salt,hash:await H(p,salt)},products:[],sales:[],expenses:[],bill:1};save();enter();
+}
+async function login(){if(await H($('a2').value,DB.shop.salt)===DB.shop.hash)enter();else alert('Wrong password')}
+function enter(){unlocked=true;try{sessionStorage.setItem('ssh','1')}catch(e){}render()}
+function logout(){unlocked=false;try{sessionStorage.removeItem('ssh')}catch(e){}auth()}
+function forgot(){if(confirm('The password cannot be recovered. You can restore a backup later, but this will ERASE all data now. Continue?')){DB=null;try{localStorage.removeItem(KEY)}catch(e){}auth()}}
+
+/* ---------- shell ---------- */
+function render(){
+ if(!DB||!unlocked)return auth();
+ $('hd').innerHTML=`<div><h1>🏅 ${esc(DB.shop.name)}</h1><small>Inventory &amp; Accounts</small></div><span id="clk" style="color:var(--mut);font-size:13px"></span><button class="btn alt sm" onclick="logout()">Logout</button>`;clk();
+ $('nav').hidden=false;$('nav').innerHTML=tabs.map(t=>`<button class="${tab===t[0]?'on':''}" onclick="tab='${t[0]}';render()">${t[1]}</button>`).join('');
+ ({dash,inv,sell,led,cust,exp,bk})[tab]();
+}
+function stats(){
+ const m=today().slice(0,7),ms=DB.sales.filter(s=>s.date.slice(0,7)===m);
+ const rev=ms.reduce((a,s)=>a+s.total,0),cogs=ms.reduce((a,s)=>a+s.items.reduce((b,i)=>b+i.cost*i.qty,0),0);
+ return{rev,cogs,exp:DB.expenses.filter(e=>e.date.slice(0,7)===m).reduce((a,e)=>a+e.amt,0),
+ coll:DB.sales.flatMap(s=>s.pay).filter(p=>p.date.slice(0,7)===m).reduce((a,p)=>a+p.amt,0),
+ td:DB.sales.filter(s=>s.date===today()).reduce((a,s)=>a+s.total,0),
+ sc:DB.products.reduce((a,p)=>a+p.cost*p.stock,0),dues:DB.sales.reduce((a,s)=>a+s.total-paidOf(s),0),
+ nd:DB.sales.filter(s=>s.total>paidOf(s)).length,low:DB.products.filter(p=>p.stock<=p.min)};
+}
+function dash(){
+ const s=stats(),st=(l,v,c='')=>`<div class="card stat" style="margin:0"><div class="l">${l}</div><div class="v ${c}">${v}</div></div>`;
+ $('app').innerHTML=`<div class="grid">${st('Today sales',inr(s.td))}${st('Month sales',inr(s.rev))}${st('Cash collected (month)',inr(s.coll),'good')}${st('Gross profit',inr(s.rev-s.cogs))}${st('Expenses',inr(s.exp),'warn')}${st('Net profit',inr(s.rev-s.cogs-s.exp),s.rev-s.cogs-s.exp>=0?'good':'bad')}${st('Unpaid dues',inr(s.dues),s.dues?'bad':'')+''}${st('Unpaid bills',s.nd)}${st('Stock value (cost)',inr(s.sc))}</div>
+ <div class="card"><h2>Restock needed (${s.low.length})</h2>${s.low.length?`<div class="tbl"><table><tr><th>Item</th><th class="r">Stock</th><th class="r">Alert</th><th></th></tr>${s.low.map(p=>`<tr><td>${esc(p.name)}</td><td class="r">${p.stock}</td><td class="r">${p.min}</td><td><span class="tag ${p.stock?'low':'out'}">${p.stock?'Low':'Out of stock'}</span></td></tr>`).join('')}</table></div>`:'<div class="empty">All items are well stocked.</div>'}</div>
+ <div class="card"><h2>Customers with dues</h2>${dueList()}</div>`;
+}
+function custs(){
+ const m={};DB.sales.forEach(s=>{if(!s.mobile)return;const c=m[s.mobile]||(m[s.mobile]={mobile:s.mobile,name:s.customer,bills:0,total:0,paid:0});c.bills++;c.total+=s.total;c.paid+=paidOf(s);if(s.customer)c.name=s.customer});
+ return Object.values(m);
+}
+function dueList(){const l=custs().filter(c=>c.total>c.paid).sort((a,b)=>(b.total-b.paid)-(a.total-a.paid)).slice(0,6);
+ return l.length?`<div class="tbl"><table>${l.map(c=>`<tr><td>${esc(c.name||'—')}</td><td>${c.mobile}</td><td class="r bad">${inr(c.total-c.paid)}</td></tr>`).join('')}</table></div>`:'<div class="empty">No pending dues.</div>'}
+
+/* ---------- inventory ---------- */
+function inv(){
+ const cats=[...new Set(DB.products.map(p=>p.cat).filter(Boolean))];
+ $('app').innerHTML=`<div class="card"><div class="bar"><input placeholder="Search products..." value="${esc(q)}" oninput="q=this.value;invT()"><select onchange="catF=this.value;invT()"><option value="">All categories</option>${cats.map(c=>`<option ${c===catF?'selected':''}>${esc(c)}</option>`).join('')}</select><button class="btn" onclick="openP()">+ Add product</button></div><div id="lt"></div></div>`;invT();
+}
+function invT(){
+ const l=DB.products.filter(p=>(!q||p.name.toLowerCase().includes(q.toLowerCase()))&&(!catF||p.cat===catF));
+ $('lt').innerHTML=l.length?`<div class="tbl"><table><tr><th>Product</th><th>Category</th><th class="r">Cost</th><th class="r">Price</th><th class="r">Margin</th><th class="r">Stock</th><th></th></tr>${l.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.cat)}</td><td class="r">${inr(p.cost)}</td><td class="r">${inr(p.price)}</td><td class="r">${p.price?Math.round((p.price-p.cost)/p.price*100):0}%</td><td class="r"><span class="tag ${p.stock===0?'out':p.stock<=p.min?'low':''}">${p.stock}</span></td><td><button class="btn alt sm" onclick="openP('${p.id}')">Edit</button> <button class="btn alt sm" onclick="restock('${p.id}')">+Stock</button> <button class="btn red sm" onclick="delP('${p.id}')">✕</button></td></tr>`).join('')}</table></div>`:`<div class="empty">No products yet. <button class="btn alt sm" onclick="sample()">Load sample products</button></div>`;
+}
+function sample(){[['SG Cricket Bat','Cricket',2800,3800,6,3],['Cosco Football Size 5','Football',420,650,14,5],['Yonex Badminton Racket','Badminton',900,1400,2,4],['Nivia Running Shoes','Footwear',1100,1799,9,4]].forEach(a=>DB.products.push({id:uid(),name:a[0],cat:a[1],cost:a[2],price:a[3],stock:a[4],min:a[5]}));save();inv()}
+function openP(id){
+ editId=id||null;const p=DB.products.find(x=>x.id===id)||{name:'',cat:'',cost:'',price:'',stock:'',min:5};
+ $('dt').textContent=id?'Edit product':'Add product';$('pn').value=p.name;$('pc').value=p.cat;$('pcost').value=p.cost;$('pp').value=p.price;$('ps').value=p.stock;$('pm').value=p.min;
+ $('cats').innerHTML=[...new Set(DB.products.map(x=>x.cat))].map(c=>`<option value="${esc(c)}">`).join('');$('dlg').showModal();
+}
+function saveProduct(){
+ const o={name:$('pn').value.trim(),cat:$('pc').value.trim(),cost:+$('pcost').value||0,price:+$('pp').value||0,stock:+$('ps').value||0,min:+$('pm').value||0};
+ if(!o.name)return alert('Enter product name');
+ if(editId)Object.assign(DB.products.find(p=>p.id===editId),o);else DB.products.push({id:uid(),...o});
+ save();$('dlg').close();render();
+}
+function restock(id){const n=+prompt('How many units received?');if(n>0){DB.products.find(p=>p.id===id).stock+=n;save();invT()}}
+function delP(id){if(confirm('Delete this product?')){DB.products=DB.products.filter(p=>p.id!==id);save();invT()}}
+
+/* ---------- sell ---------- */
+function sell(){
+ const opts=DB.products.filter(p=>p.stock>0).map(p=>`<option value="${p.id}">${esc(p.name)} — ${inr(p.price)} (${p.stock} left)</option>`).join('');
+ $('app').innerHTML=`<div class="card"><h2>New sale</h2>
+ <div class="seg"><button class="btn ${mode==='single'?'':'alt'}" onclick="mode='single';cart=cart.slice(0,1);sell()">Single item</button><button class="btn ${mode==='bulk'?'':'alt'}" onclick="mode='bulk';sell()">Bulk (many items)</button></div>
+ ${opts?`<div class="row"><div style="grid-column:span 2"><label>Product</label><select id="sp">${opts}</select></div><div><label>Qty</label><input id="sqty" type="number" min="1" value="1"></div><div><button class="btn" onclick="addCart()">${mode==='single'?'Select item':'Add to bill'}</button></div></div>`:'<div class="empty">No stock available. Add products in Inventory.</div>'}
+ ${cart.length?`<div class="tbl"><table><tr><th>Item</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th><th></th></tr>${cart.map((i,n)=>`<tr><td>${esc(i.name)}</td><td class="r">${i.qty}</td><td class="r">${inr(i.price)}</td><td class="r">${inr(i.price*i.qty)}</td><td><button class="btn red sm" onclick="cart.splice(${n},1);sell()">✕</button></td></tr>`).join('')}</table></div>
+ <div class="row" style="margin-top:12px">${mode==='bulk'?`<div><label>Bulk discount %</label><input id="disc" type="number" min="0" max="100" value="0" oninput="calc()"></div>`:''}<div><label>Bill total</label><div class="v" style="font-size:22px;font-weight:700" id="tot"></div></div></div>
+ <div class="row"><div><label>Customer mobile</label><input id="cm" inputmode="numeric" maxlength="10" placeholder="10-digit number" oninput="fillName()"></div><div><label>Customer name</label><input id="cn" placeholder="Walk-in"></div></div>
+ <div class="row"><div><label>Payment status</label><select id="ps2" onchange="calc()"><option value="full">Paid in full</option><option value="part">Part paid</option><option value="none">Unpaid (udhaar)</option></select></div><div><label>Amount received (₹)</label><input id="pa" type="number" min="0"></div><div><label>Method</label><select id="pm2"><option>Cash</option><option>UPI</option><option>Card</option></select></div><div><button class="btn" onclick="finish()">Complete sale</button></div></div>
+ <small style="color:var(--mut)">Mobile number is required when payment is part or unpaid, so dues can be tracked.</small>`:'<div class="empty">Bill is empty.</div>'}</div>`;
+ if(cart.length)calc();
+}
+function calc(){
+ const sub=cart.reduce((a,i)=>a+i.price*i.qty,0),d=Math.min(100,Math.max(0,+(($('disc')||{}).value)||0)),tot=Math.round(sub*(1-d/100)),st=$('ps2').value;
+ $('tot').textContent=inr(tot);$('pa').disabled=st!=='part';if(st==='full')$('pa').value=tot;if(st==='none')$('pa').value=0;return{sub,d,tot};
+}
+function fillName(){const m=$('cm').value;const c=custs().find(c=>c.mobile===m);if(c&&!$('cn').value)$('cn').value=c.name||''}
+function addCart(){
+ const p=DB.products.find(x=>x.id===$('sp').value);if(!p)return;const qty=+$('sqty').value||1;
+ if(mode==='single')cart=[];const c=cart.find(c=>c.pid===p.id);
+ if(qty+(c?c.qty:0)>p.stock)return alert('Only '+p.stock+' in stock');
+ if(c)c.qty+=qty;else cart.push({pid:p.id,name:p.name,qty,price:p.price,cost:p.cost});sell();
+}
+function finish(){
+ const{sub,d,tot}=calc(),st=$('ps2').value,mob=$('cm').value.trim();
+ let paid=st==='full'?tot:st==='none'?0:Math.min(tot,+$('pa').value||0);
+ if(mob&&!okMob(mob))return alert('Enter a valid 10-digit mobile number');
+ if(st!=='full'&&!mob)return alert('Mobile number is needed for unpaid / part paid sales');
+ if(st==='part'&&(paid<=0||paid>=tot))return alert('For part payment, amount must be between 0 and the total');
+ cart.forEach(i=>DB.products.find(p=>p.id===i.pid).stock-=i.qty);
+ const no='B'+String(DB.bill++).padStart(4,'0'),pay=paid>0?[{date:today(),time:nowT(),amt:paid,method:$('pm2').value}]:[];
+ DB.sales.push({id:uid(),no,date:today(),time:nowT(),mode,customer:$('cn').value.trim(),mobile:mob,items:cart,sub,disc:d,total:tot,pay});
+ cart=[];save();alert('Bill '+no+' saved ✔');tab='led';render();
+}
+
+/* ---------- transactions ---------- */
+function led(){
+ $('app').innerHTML=`<div class="card"><h2>Sales transactions</h2><div class="bar"><button class="btn alt" onclick="shiftD(-1)">‹ Prev day</button><input type="date" value="${ld}" onchange="ld=this.value;ledT()"><button class="btn alt" onclick="shiftD(1)">Next day ›</button><button class="btn alt" onclick="ld=today();led()">Today</button><button class="btn alt" onclick="ld='';led()">All dates</button></div><div id="lsum"></div><div class="bar"><input placeholder="Search name, mobile or bill no" value="${esc(lq)}" oninput="lq=this.value;ledT()"><select onchange="lf=this.value;ledT()">${[['all','All'],['paid','Paid'],['part','Part paid'],['unpaid','Unpaid']].map(o=>`<option value="${o[0]}" ${lf===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div><div id="lt"></div></div>`;ledT();
+}
+const stOf=s=>{const p=paidOf(s);return p>=s.total?'paid':p>0?'part':'unpaid'};
+function ledT(){
+ const l=DB.sales.filter(s=>(!ld||s.date===ld)&&(lf==='all'||stOf(s)===lf)&&(!lq||(s.customer+s.mobile+s.no).toLowerCase().includes(lq.toLowerCase()))).sort((a,b)=>(b.date+t24(b.time)).localeCompare(a.date+t24(a.time)));
+ const T=l.reduce((a,s)=>a+s.total,0),P=l.reduce((a,s)=>a+paidOf(s),0),sc=(t,v,c='')=>`<div class="card stat" style="margin:0"><div class="l">${t}</div><div class="v ${c}">${v}</div></div>`;
+ $('lsum').innerHTML=`<div class="grid">${sc((ld?fd(ld):'All dates')+' · bills',l.length)}${sc('Sales',inr(T))}${sc('Received',inr(P),'good')}${sc('Due',inr(T-P),T>P?'bad':'')}</div>`;
+ $('lt').innerHTML=l.length?`<div class="tbl"><table><tr><th>Bill</th><th>Date &amp; time</th><th>Customer</th><th>Type</th><th>Items</th><th class="r">Total</th><th class="r">Paid</th><th class="r">Due</th><th>Status</th><th></th></tr>${l.map(s=>{const p=paidOf(s),k=stOf(s);return`<tr><td>${s.no}</td><td>${fd(s.date)}<br><small style="color:var(--mut)">${s.time||''}</small></td><td>${esc(s.customer||'Walk-in')}<br><small style="color:var(--mut)">${s.mobile||''}</small></td><td><span class="tag b">${s.mode==='bulk'?'Bulk':'Single'}</span></td><td>${s.items.map(i=>esc(i.name)+' ×'+i.qty).join(', ')}</td><td class="r">${inr(s.total)}</td><td class="r">${inr(p)}</td><td class="r ${k!=='paid'?'bad':''}">${inr(s.total-p)}</td><td><span class="tag ${k==='paid'?'':k==='part'?'low':'due'}">${k==='paid'?'Paid':k==='part'?'Part':'Unpaid'}</span></td><td>${k!=='paid'?`<button class="btn alt sm" onclick="receive('${s.id}')">Receive</button> `:''}<button class="btn alt sm" onclick="openEd('${s.id}')">Edit</button></td></tr>`}).join('')}</table></div>`:'<div class="empty">No transactions found.</div>';
+}
+function receive(id){const s=DB.sales.find(x=>x.id===id),due=s.total-paidOf(s),n=+prompt('Amount received (due '+inr(due)+')',due);if(n>0){s.pay.push({date:today(),time:nowT(),amt:Math.min(due,n),method:'Cash'});save();led()}}
+
+/* ---------- edit old bills ---------- */
+function shiftD(n){const d=new Date((ld||today())+'T00:00:00');d.setDate(d.getDate()+n);ld=d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate());led()}
+const t24=s=>{const m=String(s||'').match(/(\d+):(\d+)\s*(AM|PM)/i);if(!m)return'00:00';let h=+m[1]%12;if(/pm/i.test(m[3]))h+=12;return z(h)+':'+m[2]};
+const t12=v=>{const[h,m]=(v||'00:00').split(':').map(Number);return z(h%12||12)+':'+z(m)+' '+(h>=12?'PM':'AM')};
+function openEd(id){ES=JSON.parse(JSON.stringify(DB.sales.find(s=>s.id===id)));ES.t24=t24(ES.time);renderEd();$('edlg').showModal()}
+function renderEd(){
+ $('edb').innerHTML=`<h2>Edit bill ${ES.no}</h2>
+ <div class="row"><div><label>Date</label><input type="date" value="${ES.date}" oninput="ES.date=this.value"></div><div><label>Time</label><input type="time" value="${ES.t24}" oninput="ES.t24=this.value"></div></div>
+ <div class="row"><div><label>Customer mobile</label><input value="${esc(ES.mobile)}" maxlength="10" inputmode="numeric" oninput="ES.mobile=this.value.trim()"></div><div><label>Customer name</label><input value="${esc(ES.customer)}" oninput="ES.customer=this.value"></div></div>
+ <label>Items (set qty 0 to remove an item)</label><div class="tbl"><table><tr><th>Item</th><th>Qty</th><th>Rate ₹</th></tr>${ES.items.map((i,n)=>`<tr><td>${esc(i.name)}</td><td><input type="number" min="0" value="${i.qty}" style="width:70px" oninput="ES.items[${n}].qty=+this.value;edCalc()"></td><td><input type="number" min="0" value="${i.price}" style="width:90px" oninput="ES.items[${n}].price=+this.value;edCalc()"></td></tr>`).join('')}</table></div>
+ <div class="row" style="margin-top:10px"><div><label>Discount %</label><input type="number" min="0" max="100" value="${ES.disc||0}" oninput="ES.disc=+this.value;edCalc()"></div></div>
+ <label>Payments received</label>${ES.pay.map((p,n)=>`<div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-bottom:6px"><input type="date" value="${p.date}" oninput="ES.pay[${n}].date=this.value"><input type="number" min="0" value="${p.amt}" oninput="ES.pay[${n}].amt=+this.value;edCalc()"><button class="btn red sm" onclick="ES.pay.splice(${n},1);renderEd()">✕</button></div>`).join('')}
+ <button class="btn alt sm" onclick="ES.pay.push({date:today(),time:nowT(),amt:0,method:'Cash'});renderEd()">+ Add payment</button>
+ <div id="edt" style="margin:12px 0"></div>
+ <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap"><button class="btn red" onclick="delBill()">Delete bill</button><span><button class="btn alt" onclick="edlg.close()">Cancel</button> <button class="btn" onclick="saveEd()">Save changes</button></span></div>`;
+ edCalc();
+}
+function edCalc(){const sub=ES.items.reduce((a,i)=>a+(+i.price||0)*(+i.qty||0),0),d=Math.min(100,Math.max(0,+ES.disc||0)),tot=Math.round(sub*(1-d/100)),paid=ES.pay.reduce((a,p)=>a+(+p.amt||0),0);$('edt').innerHTML=`Total <b>${inr(tot)}</b> · Paid <b>${inr(paid)}</b> · Due <b class="${tot>paid?'bad':''}">${inr(tot-paid)}</b>`;return{sub,d,tot,paid}}
+function saveEd(){
+ const items=ES.items.filter(i=>+i.qty>0),{sub,d,tot,paid}=edCalc(),old=DB.sales.find(s=>s.id===ES.id);
+ if(!items.length)return alert('At least one item is needed. Use Delete bill to remove the whole bill.');
+ if(!ES.date)return alert('Choose a date');
+ if(ES.mobile&&!okMob(ES.mobile))return alert('Enter a valid 10-digit mobile number');
+ if(tot>paid&&!ES.mobile)return alert('Mobile number is needed when the bill has a due amount');
+ if(paid>tot)return alert('Payments are more than the bill total');
+ const delta={};old.items.forEach(i=>delta[i.pid]=(delta[i.pid]||0)+i.qty);items.forEach(i=>delta[i.pid]=(delta[i.pid]||0)-i.qty);
+ for(const k in delta){const p=DB.products.find(x=>x.id===k);if(p&&p.stock+delta[k]<0)return alert('Not enough stock for '+p.name)}
+ for(const k in delta){const p=DB.products.find(x=>x.id===k);if(p)p.stock+=delta[k]}
+ Object.assign(old,{date:ES.date,time:t12(ES.t24),customer:ES.customer.trim(),mobile:ES.mobile,items,sub,disc:d,total:tot,pay:ES.pay.filter(p=>+p.amt>0)});
+ save();$('edlg').close();ld=old.date;led();
+}
+function delBill(){
+ if(!confirm('Delete bill '+ES.no+'? Items will go back into stock.'))return;
+ const old=DB.sales.find(s=>s.id===ES.id);old.items.forEach(i=>{const p=DB.products.find(x=>x.id===i.pid);if(p)p.stock+=i.qty});
+ DB.sales=DB.sales.filter(s=>s.id!==ES.id);save();$('edlg').close();led();
+}
+
+/* ---------- customers ---------- */
+function cust(){$('app').innerHTML=`<div class="card"><h2>Customers</h2><div class="bar"><input placeholder="Search name or mobile" value="${esc(cq)}" oninput="cq=this.value;custT()"></div><div id="lt"></div></div>`;custT()}
+function custT(){
+ const l=custs().filter(c=>!cq||(c.name+c.mobile).toLowerCase().includes(cq.toLowerCase())).sort((a,b)=>(b.total-b.paid)-(a.total-a.paid));
+ $('lt').innerHTML=l.length?`<div class="tbl"><table><tr><th>Name</th><th>Mobile</th><th class="r">Bills</th><th class="r">Total bought</th><th class="r">Due</th><th></th></tr>${l.map(c=>{const d=c.total-c.paid;return`<tr><td>${esc(c.name||'—')}</td><td>${c.mobile}</td><td class="r">${c.bills}</td><td class="r">${inr(c.total)}</td><td class="r ${d?'bad':''}">${inr(d)}</td><td>${d?`<button class="btn alt sm" onclick="recvCust('${c.mobile}')">Receive</button> <a class="btn alt sm" target="_blank" rel="noopener" href="https://wa.me/91${c.mobile}?text=${encodeURIComponent('Hello '+(c.name||'')+', your pending balance at '+DB.shop.name+' is '+inr(d)+'. Please pay at your convenience. Thank you!')}">WhatsApp</a>`:''}</td></tr>`}).join('')}</table></div>`:'<div class="empty">Customers appear here when you save a mobile number on a sale.</div>';
+}
+function recvCust(m){
+ const open=DB.sales.filter(s=>s.mobile===m&&s.total>paidOf(s));let due=open.reduce((a,s)=>a+s.total-paidOf(s),0);
+ let n=+prompt('Amount received (total due '+inr(due)+')',due);if(!(n>0))return;
+ open.forEach(s=>{if(n<=0)return;const x=Math.min(n,s.total-paidOf(s));s.pay.push({date:today(),time:nowT(),amt:x,method:'Cash'});n-=x});save();custT();
+}
+
+/* ---------- expenses ---------- */
+function exp(){
+ const t=DB.expenses.reduce((a,e)=>a+e.amt,0);
+ $('app').innerHTML=`<div class="card"><h2>Add expense</h2><div class="row"><div><label>Date</label><input id="ed" type="date" value="${today()}"></div><div><label>Category</label><select id="ec"><option>Rent</option><option>Salary</option><option>Electricity</option><option>Transport</option><option>Stock purchase</option><option>Other</option></select></div><div><label>Note</label><input id="en"></div><div><label>Amount (₹)</label><input id="ea" type="number" min="0"></div><div><button class="btn" onclick="addExp()">Add</button></div></div></div>
+ <div class="card"><h2>Expenses — total ${inr(t)}</h2>${DB.expenses.length?`<div class="tbl"><table>${DB.expenses.slice().reverse().map(e=>`<tr><td>${fd(e.date)}</td><td>${esc(e.cat)}</td><td>${esc(e.desc)}</td><td class="r">${inr(e.amt)}</td><td><button class="btn red sm" onclick="delE('${e.id}')">✕</button></td></tr>`).join('')}</table></div>`:'<div class="empty">No expenses yet.</div>'}</div>`;
+}
+function addExp(){const a=+$('ea').value;if(!(a>0))return alert('Enter amount');DB.expenses.push({id:uid(),date:$('ed').value||today(),cat:$('ec').value,desc:$('en').value.trim(),amt:a});save();exp()}
+function delE(id){DB.expenses=DB.expenses.filter(e=>e.id!==id);save();exp()}
+
+/* ---------- backup & settings ---------- */
+function bk(){
+ $('app').innerHTML=`<div class="card"><h2>Backup &amp; restore</h2><p style="color:var(--mut);margin-top:0">Data lives in this browser only. Make a backup regularly: copy the text and save it in a file (e.g. Notepad, WhatsApp to yourself). To restore, paste it back or choose the file.</p>
+ <textarea id="bkt" rows="6" placeholder="Backup text appears here / paste backup to restore"></textarea>
+ <div class="bar" style="margin-top:10px"><button class="btn" onclick="$('bkt').value=JSON.stringify(DB);$('bkt').select()">Create backup</button><button class="btn alt" onclick="copyBk()">Copy</button><button class="btn alt" onclick="restoreBk()">Restore from text</button><input type="file" accept=".txt,.json" onchange="loadFile(this)"></div></div>
+ <div class="card"><h2>Settings</h2><div class="row"><div><label>Shop name</label><input id="sn" value="${esc(DB.shop.name)}"></div><div><button class="btn alt" onclick="DB.shop.name=$('sn').value.trim()||DB.shop.name;save();render()">Save name</button></div></div>
+ <div class="row"><div><label>New password</label><input id="np" type="password"></div><div><button class="btn alt" onclick="chgPw()">Change password</button></div></div></div>`;
+}
+function copyBk(){const t=$('bkt');t.select();try{navigator.clipboard.writeText(t.value)}catch(e){document.execCommand('copy')}}
+function loadFile(i){const f=i.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{$('bkt').value=r.result};r.readAsText(f)}
+function restoreBk(){
+ try{const d=JSON.parse($('bkt').value);if(!d.shop||!d.products||!d.sales)throw 0;if(!confirm('Replace ALL current data with this backup?'))return;DB=d;save();alert('Restored ✔');render()}catch(e){alert('Invalid backup text')}
+}
+async function chgPw(){const p=$('np').value;if(p.length<4)return alert('Minimum 4 characters');DB.shop.salt=uid()+uid();DB.shop.hash=await H(p,DB.shop.salt);save();alert('Password changed');$('np').value=''}
+render();
+</script></body></html>
