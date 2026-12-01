@@ -18,6 +18,7 @@ type CatalogRow = {
   size: string;
   color: string;
   selling_price: number;
+  mrp: number | null;
   stock: number;
   image_path: string | null;
   image_gallery: string[];
@@ -28,6 +29,7 @@ type CatalogRow = {
   active: boolean;
   rating_average?: number;
   rating_count?: number;
+  created_at?: string;
 };
 
 function failure(message: string, status = 500) {
@@ -72,7 +74,7 @@ export async function GET(request: Request) {
     id: product.id,
     product_id: product.product_id,
     name: product.name,
-    description: "",
+    description: product.description.trim().slice(0, 180),
     brand: product.brand,
     category: product.category,
     section: product.section,
@@ -80,6 +82,7 @@ export async function GET(request: Request) {
     size: product.size,
     color: product.color,
     selling_price: product.selling_price,
+    mrp: product.mrp,
     stock: product.stock,
     image_path: product.image_path,
     image_gallery: product.image_gallery,
@@ -90,6 +93,7 @@ export async function GET(request: Request) {
     active: product.active,
     rating_average: product.rating_average,
     rating_count: product.rating_count,
+    created_at: product.created_at,
   })) : rows;
   return NextResponse.json({ store: catalog.shop, products }, {
     headers: { "Cache-Control": refresh ? "private, no-store" : publicCache },

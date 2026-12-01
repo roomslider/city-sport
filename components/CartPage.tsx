@@ -6,10 +6,32 @@ import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { isCloudinaryImageUrl, optimizedProductImageUrl } from "@/lib/product-image";
 import { useCommerce } from "@/components/CommerceProvider";
+import CartQuantityControl from "@/components/CartQuantityControl";
+import ProductPrice from "@/components/ProductPrice";
+import InstallAppButton from "@/components/InstallAppButton";
 import { loadMarketplaceCatalog, money, productLabel, type Product, type Store } from "@/lib/marketplace";
+import { productHref } from "@/lib/product-slug";
 import CustomerAccountMenu from "@/components/CustomerAccountMenu";
 
 type AppliedCoupon = { code: string; discount_amount: number };
+type DeliveryDetails = {
+  address: string;
+  area: string;
+  landmark: string;
+  city: string;
+  postalCode: string;
+  instructions: string;
+};
+
+function ProductRating({ product }: { product: Product }) {
+  const count = Number(product.rating_count || 0);
+  if (count < 1) return null;
+  const average = Number(product.rating_average || 0);
+  return <span className="cs-rating-summary" aria-label={`${average.toFixed(1)} out of 5 from ${count} reviews`}>
+    <span aria-hidden="true">{"★".repeat(Math.round(average))}{"☆".repeat(5 - Math.round(average))}</span>
+    <b>{average.toFixed(1)}</b><small>({count})</small>
+  </span>;
+}
 
 function CartSkeleton() {
   return <div className="cs-checkout-grid cs-cart-skeleton" role="status" aria-label="Loading cart" aria-busy="true">
@@ -32,12 +54,25 @@ function CartSkeleton() {
 }
 
 export default function CartPage() {
-  const { cart, wishlist, ready, storageError, addToCart, setCartQuantity, removeFromCart, clearCart, removeFromWishlist } = useCommerce();
+  const { cart, wishlist, ready, storageError, setCartQuantity, removeFromCart, clearCart, removeFromWishlist } = useCommerce();
   const [store, setStore] = useState<Store | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
+  const [email, setEmail] = useState("");
+  const [deliveryType, setDeliveryType] = useState<"delivery" | "pickup">("delivery");
+  const [delivery, setDelivery] = useState<DeliveryDetails>({
+    address: "",
+    area: "",
+    landmark: "",
+    city: "Indore",
+    postalCode: "",
+    instructions: "",
+  });
+  const [paymentPreference, setPaymentPreference] = useState<"cash" | "upi">("cash");
+  const [location, setLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [locationMessage, setLocationMessage] = useState("");
   const [couponCode, setCouponCode] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
   const [couponMessage, setCouponMessage] = useState("");
@@ -86,6 +121,21 @@ export default function CartPage() {
     const product = products.find((entry) => entry.id === item.product_id);
     return !!product && item.quantity <= product.stock;
   });
+  const recommendedProducts = useMemo(() => {
+    const cartFamilies = new Set(cart.map((item) =>
+      products.find((product) => product.id === item.product_id)?.product_id || item.product_id));
+    const families = new Map<string, Product>();
+    for (const product of products) {
+      const familyId = product.product_id || product.id;
+      if (!product.active || product.stock < 1 || cartFamilies.has(familyId) || families.has(familyId)) continue;
+      families.set(familyId, product);
+    }
+    return [...families.values()]
+      .sort((a, b) => Number(b.rating_count || 0) - Number(a.rating_count || 0)
+        || Number(b.rating_average || 0) - Number(a.rating_average || 0)
+        || a.sort_order - b.sort_order)
+      .slice(0, 4);
+  }, [cart, products]);
 
   useEffect(() => {
     if (!appliedCoupon || !store || !supabase) return;
@@ -150,6 +200,26 @@ export default function CartPage() {
     }
   }
 
+  function useCurrentLocation() {
+    if (!navigator.geolocation) {
+      setLocationMessage("Location is not supported by this browser. You can still enter your address.");
+      return;
+    }
+    setLocationMessage("Getting your location…");
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setLocation({ latitude: coords.latitude, longitude: coords.longitude });
+        setLocationMessage("Map pin added. Your typed address is still used for delivery.");
+      },
+      (locationError) => {
+        setLocationMessage(locationError.code === locationError.PERMISSION_DENIED
+          ? "Location permission was denied. Enter your address manually or allow location in browser settings."
+          : "Could not get your location. Enter your address manually and try again.");
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    );
+  }
+
   async function submitOrder(event: FormEvent) {
     event.preventDefault();
     if (!supabase || !store || !canCheckout) return;
@@ -157,21 +227,68 @@ export default function CartPage() {
     setError("");
     setSuccess("");
     try {
-      const { error: orderError } = await supabase.rpc("place_variant_online_order", {
+      const { data: saleId, error: orderError } = await supabase.rpc("place_online_checkout", {
         p_slug: store.slug,
         p_customer_name: name.trim(),
         p_mobile: mobile.trim(),
         p_items: cart.map((item) => ({ variant_id: item.product_id, quantity: item.quantity })),
         p_coupon_code: appliedCoupon?.code || null,
+        p_delivery_type: deliveryType,
+        p_delivery_address: deliveryType === "delivery" ? delivery.address.trim() : null,
+        p_delivery_area: deliveryType === "delivery" ? delivery.area.trim() : null,
+        p_delivery_landmark: deliveryType === "delivery" ? delivery.landmark.trim() : null,
+        p_delivery_city: deliveryType === "delivery" ? delivery.city.trim() : null,
+        p_delivery_postal_code: deliveryType === "delivery" ? delivery.postalCode.trim() : null,
+        p_delivery_latitude: deliveryType === "delivery" ? location?.latitude ?? null : null,
+        p_delivery_longitude: deliveryType === "delivery" ? location?.longitude ?? null : null,
+        p_delivery_instructions: deliveryType === "delivery" ? delivery.instructions.trim() : null,
+        p_customer_email: email.trim() || null,
+        p_payment_preference: paymentPreference,
       });
       if (orderError) throw new Error(orderError.message);
+      if (typeof saleId !== "string") throw new Error("Order was received, but its confirmation reference is missing. Contact the shop.");
+      let pushSubscription: PushSubscriptionJSON | null = null;
+      if ("Notification" in window && Notification.permission === "granted" && "serviceWorker" in navigator) {
+        try {
+          pushSubscription = (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.toJSON() || null;
+        } catch (subscriptionError) {
+          console.error("Could not read the customer's push subscription.", subscriptionError);
+        }
+      }
+      try {
+        const pushResponse = await fetch("/api/push/order-created", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ saleId, slug: store.slug, subscription: pushSubscription }),
+        });
+        const pushResult = await pushResponse.json() as { error?: string; notified?: boolean; configured?: boolean };
+        if (!pushResponse.ok) throw new Error(pushResult.error || "Push notification could not be sent.");
+        if (!pushResult.configured) setError("Order received. The shop will contact you; owner push notifications are not configured yet.");
+        else if (!pushResult.notified) setError("Order received. The shop will contact you; the owner has no active push subscription.");
+      } catch (pushError) {
+        console.error("Could not notify the shop about a new order.", pushError);
+        setError(`Order received, but the shop notification failed: ${pushError instanceof Error ? pushError.message : "unknown error"}`);
+      }
       clearCart();
       setName("");
       setMobile("");
+      setEmail("");
+      setDelivery({
+        address: "",
+        area: "",
+        landmark: "",
+        city: "Indore",
+        postalCode: "",
+        instructions: "",
+      });
+      setLocation(null);
+      setLocationMessage("");
+      setDeliveryType("delivery");
+      setPaymentPreference("cash");
       setCouponCode("");
       setAppliedCoupon(null);
       setCouponMessage("");
-      setSuccess("Order received. The shop will confirm stock and contact you to arrange payment/delivery.");
+      setSuccess(`Order #${saleId.slice(0, 8).toUpperCase()} received. Keep this reference; the shop will confirm stock and contact you about ${deliveryType === "delivery" ? "delivery" : "pickup"} and payment.`);
       if ("Notification" in window && Notification.permission === "granted") {
         try {
           new Notification("City Sports", { body: "Order request received. The shop will contact you soon." });
@@ -201,6 +318,7 @@ export default function CartPage() {
           <Link href="/sports">Sports</Link><Link href="/nutrition">Nutrition</Link><a href="#wishlist">Wishlist ({wishlist.length})</a><Link href="/#location">Location</Link>
         </nav>
         <div className="cs-header-actions">
+          <InstallAppButton />
           <CustomerAccountMenu />
           <Link className="cs-header-cart" href="/cart" aria-label={`Open cart, ${itemCount} items`}>🛒 <span>{itemCount}</span></Link>
         </div>
@@ -228,7 +346,8 @@ export default function CartPage() {
                   <h3>{productLabel(product)}</h3>
                   <small className="cs-cart-category">{product.section === "nutrition" ? "Nutrition" : "Sports"} · {product.category}</small>
                   {product.description?.trim() && <p>{product.description}</p>}
-                  <span>{money(Number(product.selling_price) * item.quantity)}</span>
+                  <ProductPrice className="cs-cart-item-price" price={Number(product.selling_price)} mrp={product.mrp} />
+                  <small>{item.quantity} × {money(Number(product.selling_price))} = {money(Number(product.selling_price) * item.quantity)}</small>
                   {item.quantity > product.stock && <p className="cs-stock-warning">Only {product.stock} currently available. Adjust the quantity to continue.</p>}
                 </div>
                 <div className="cs-quantity">
@@ -257,16 +376,66 @@ export default function CartPage() {
             {appliedCoupon && <div className="cs-total cs-coupon-total"><span>Coupon ({appliedCoupon.code})</span><b>− {money(discountAmount)}</b></div>}
             {store?.gst_enabled && <div className="cs-total cs-gst"><span>GST ({store.gst_rate}%)</span><b>{money(gst)}</b></div>}
             <div className="cs-total cs-grand-total"><span>Total</span><b>{money(total)}</b></div>
-            <div className="cs-customer-fields">
-              <div><label htmlFor="order-name">Name</label><input id="order-name" required value={name} onChange={(event) => setName(event.target.value)} /></div>
-              <div><label htmlFor="order-mobile">Mobile (10 digits)</label><input id="order-mobile" required inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} value={mobile} onChange={(event) => setMobile(event.target.value.replace(/\D/g, "").slice(0, 10))} /></div>
-            </div>
-            <button className="cs-whatsapp" disabled={busy || !canCheckout}>{busy ? "Submitting…" : "📲 Place order request"}</button>
-            <small>No online payment is collected. The shop will contact you to confirm your order.</small>
+            <fieldset className="cs-checkout-details">
+              <legend>Contact &amp; fulfillment</legend>
+              <div className="cs-checkout-choice">
+                <label><input type="radio" name="delivery-type" checked={deliveryType === "delivery"} onChange={() => setDeliveryType("delivery")} /> Home delivery</label>
+                <label><input type="radio" name="delivery-type" checked={deliveryType === "pickup"} onChange={() => setDeliveryType("pickup")} /> Pick up in store</label>
+              </div>
+              <div className="cs-customer-fields">
+                <div><label htmlFor="order-name">Full name</label><input id="order-name" autoComplete="name" required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} /></div>
+                <div><label htmlFor="order-mobile">Mobile number</label><input id="order-mobile" autoComplete="tel-national" required inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} value={mobile} onChange={(event) => setMobile(event.target.value.replace(/\D/g, "").slice(0, 10))} /></div>
+                <div className="cs-checkout-wide"><label htmlFor="order-email">Email (optional)</label><input id="order-email" type="email" autoComplete="email" maxLength={320} value={email} onChange={(event) => setEmail(event.target.value)} /></div>
+                {deliveryType === "delivery" && <>
+                  <div className="cs-checkout-wide"><label htmlFor="delivery-address">House / flat, building and street</label><input id="delivery-address" autoComplete="address-line1" required minLength={8} maxLength={240} value={delivery.address} onChange={(event) => setDelivery({ ...delivery, address: event.target.value })} placeholder="House number, building, street" /></div>
+                  <div><label htmlFor="delivery-area">Area / locality</label><input id="delivery-area" autoComplete="address-level3" required minLength={2} maxLength={120} value={delivery.area} onChange={(event) => setDelivery({ ...delivery, area: event.target.value })} /></div>
+                  <div><label htmlFor="delivery-landmark">Nearby landmark (optional)</label><input id="delivery-landmark" maxLength={120} value={delivery.landmark} onChange={(event) => setDelivery({ ...delivery, landmark: event.target.value })} /></div>
+                  <div><label htmlFor="delivery-city">City</label><input id="delivery-city" autoComplete="address-level2" required minLength={2} maxLength={80} value={delivery.city} onChange={(event) => setDelivery({ ...delivery, city: event.target.value })} /></div>
+                  <div><label htmlFor="delivery-pin">PIN code</label><input id="delivery-pin" autoComplete="postal-code" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={delivery.postalCode} onChange={(event) => setDelivery({ ...delivery, postalCode: event.target.value.replace(/\D/g, "").slice(0, 6) })} /></div>
+                  <div className="cs-checkout-wide">
+                    <button className="btn alt" type="button" onClick={useCurrentLocation}>📍 Add map pin</button>
+                    {location && <button className="btn alt" type="button" onClick={() => { setLocation(null); setLocationMessage("Map pin removed."); }}>Remove pin</button>}
+                    {locationMessage && <small className="cs-location-message" role="status">{locationMessage}</small>}
+                  </div>
+                  <div className="cs-checkout-wide"><label htmlFor="delivery-instructions">Delivery instructions (optional)</label><textarea id="delivery-instructions" maxLength={300} rows={2} value={delivery.instructions} onChange={(event) => setDelivery({ ...delivery, instructions: event.target.value })} placeholder="Gate, floor, or a good time to call" /></div>
+                </>}
+                <div className="cs-checkout-wide"><label htmlFor="payment-preference">Preferred payment</label><select id="payment-preference" value={paymentPreference} onChange={(event) => setPaymentPreference(event.target.value === "upi" ? "upi" : "cash")}><option value="cash">Cash on delivery / at pickup</option><option value="upi">UPI directly to the shop</option></select><small>Payment is arranged with the shop; no online payment is taken here.</small></div>
+              </div>
+            </fieldset>
+            <button className="cs-place-order" disabled={busy || !canCheckout}>{busy ? "Placing order…" : "Place order"}</button>
+            <small>The shop will confirm availability and contact you about your order.</small>
           </form>
         </div>
       </> : <div className="cs-cart-empty"><span>🛒</span><p>Your cart is empty.<br /><Link href="/sports">Browse sports</Link> or <Link href="/nutrition">nutrition</Link> products.</p></div>}
     </section>
+
+    {recommendedProducts.length > 0 && <section className="cs-section cs-cart-recommendations" aria-labelledby="cart-recommendations-title">
+      <div className="cs-section-title"><small>— Popular picks</small><h2 id="cart-recommendations-title">Recommended <span>for you</span></h2></div>
+      <div className="cs-product-grid cs-similar-grid">
+        {recommendedProducts.map((product) => <article className="cs-product-card" key={product.product_id || product.id}>
+          <Link className="cs-product-card-link" href={productHref(product, products)} aria-label={`View ${product.name} details`} />
+          <div className="product-gallery">
+            {isCloudinaryImageUrl(product.image_path)
+              ? <img className="product-image" src={optimizedProductImageUrl(product.image_path, 400)} alt={product.name} loading="lazy" decoding="async" width="400" height="400" />
+              : <div className="product-placeholder cs-branded-placeholder"><span>🏆</span><b>CITY <em>SPORTS</em></b></div>}
+          </div>
+          <div className="cs-product-info">
+            <span className="cs-category-tag">{product.category || "Other"}</span>
+            <h3>{product.name}</h3>
+            <p className="cs-product-brand">{product.brand || "City Sports collection"}</p>
+            <div className="cs-product-color-dots" aria-hidden="true" />
+            <div className="cs-product-bottom">
+              <div>
+                <ProductPrice price={Number(product.selling_price)} mrp={product.mrp} />
+                <ProductRating product={product} />
+                <small>{product.stock} available</small>
+              </div>
+              <CartQuantityControl productId={product.id} productName={product.name} stock={product.stock} addLabel="+ Add" />
+            </div>
+          </div>
+        </article>)}
+      </div>
+    </section>}
 
     <section className="cs-section cs-wishlist-section" id="wishlist" aria-labelledby="wishlist-title">
       <div className="cs-section-title"><small>— Saved for later</small><h2 id="wishlist-title">Your <span>wishlist</span></h2></div>
@@ -282,10 +451,11 @@ export default function CartPage() {
             <div className="cs-wishlist-copy">
               <h3>{productLabel(product)}</h3>
               {product.description?.trim() && <p>{product.description}</p>}
-              <strong>{money(Number(product.selling_price))}</strong>
+              <ProductPrice price={Number(product.selling_price)} mrp={product.mrp} />
+              <ProductRating product={product} />
             </div>
             <div className="cs-wishlist-actions">
-              <button type="button" className="cs-add" disabled={product.stock < 1} onClick={() => addToCart(product.id, product.stock)}>{product.stock > 0 ? "+ Add to cart" : "Sold out"}</button>
+              <CartQuantityControl productId={product.id} productName={product.name} stock={product.stock} addLabel="+ Add to cart" />
               <button type="button" className="btn alt small" onClick={() => removeFromWishlist(product.id)}>Remove</button>
             </div>
           </article>;
@@ -294,6 +464,12 @@ export default function CartPage() {
     </section>
 
     <div className="cs-order-cta cart-page-back"><Link className="cs-cta cs-cta-ghost" href="/#shop">Continue shopping</Link></div>
-    <footer className="cs-footer"><b>CITY SPORTS</b><p>Gear up. Game on.</p></footer>
+    <footer className="cs-footer">
+      <b>CITY SPORTS</b><p>Gear up. Game on.</p>
+      <nav className="cs-legal-links" aria-label="Legal and company links">
+        <Link href="/terms">Terms of use</Link><Link href="/privacy">Privacy</Link><Link href="/legal">Legal notice</Link><Link href="/company">Company</Link>
+      </nav>
+      <small>© {new Date().getFullYear()} City Sports. All rights reserved.</small>
+    </footer>
   </main>;
 }

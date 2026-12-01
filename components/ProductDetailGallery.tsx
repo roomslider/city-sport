@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { isCloudinaryImageUrl, optimizedProductImageSrcSet, optimizedProductImageUrl } from "@/lib/product-image";
+import Image from "next/image";
+import { isCloudinaryImageUrl, optimizedProductImageUrl } from "@/lib/product-image";
 import type { Product } from "@/lib/marketplace";
 
 function colorImages(product: Product, variants: Product[]) {
@@ -50,7 +51,9 @@ export default function ProductDetailGallery({ product, variants }: { product: P
     >
       {!loaded && <div className="cs-product-image-placeholder" aria-hidden="true"><span>🏆</span><b>CITY <em>SPORTS</em></b></div>}
       <button className="cs-zoom-button" type="button" onClick={() => setZoomed(true)} aria-label="Zoom product photo">
-        <img src={optimizedProductImageUrl(image, 1200)} srcSet={optimizedProductImageSrcSet(image, [640, 960, 1200, 1800])} sizes="(max-width: 700px) 100vw, 55vw" alt={product.name} loading="eager" fetchPriority="high" decoding="async" width="1200" height="1200" style={{ opacity: loaded ? 1 : 0 }} onLoad={() => setLoadedImage(image)} />
+        <Image src={image} loader={({ src, width }) => optimizedProductImageUrl(src, width)} alt={product.name}
+          loading="eager" priority width={1200} height={1200} sizes="(max-width: 700px) 100vw, 55vw"
+          style={{ opacity: loaded ? 1 : 0 }} onLoad={() => setLoadedImage(image)} />
       </button>
       {images.length > 1 && <>
         <button className="cs-gallery-arrow previous" type="button" aria-label="Previous photo" onClick={() => move(-1)}>‹</button>
@@ -59,12 +62,13 @@ export default function ProductDetailGallery({ product, variants }: { product: P
     </div>
     {images.length > 1 && <div className="cs-detail-thumbnails" aria-label={`${product.name} photos`}>
       {images.slice(0, 8).map((photo, index) => <button key={photo} type="button" className={index === selected ? "active" : ""} aria-label={`Show photo ${index + 1} of ${product.name}`} aria-pressed={index === selected} onClick={() => setSelected(index)}>
-        <img src={optimizedProductImageUrl(photo, 160)} alt="" loading="lazy" decoding="async" width="58" height="58" />
+        <Image src={photo} loader={({ src, width }) => optimizedProductImageUrl(src, width)} alt="" loading="lazy" width={58} height={58} sizes="58px" />
       </button>)}
     </div>}
     {zoomed && <div className="cs-image-zoom" role="dialog" aria-modal="true" aria-label={`${product.name} photo zoom`} onClick={() => setZoomed(false)}>
       <button type="button" aria-label="Close zoom" onClick={() => setZoomed(false)}>×</button>
-      <img src={optimizedProductImageUrl(image, 1800)} alt={product.name} onClick={(event) => event.stopPropagation()} />
+      <Image src={image} loader={({ src, width }) => optimizedProductImageUrl(src, width)} alt={product.name}
+        width={1800} height={1800} sizes="100vw" onClick={(event) => event.stopPropagation()} />
     </div>}
   </div>;
 }

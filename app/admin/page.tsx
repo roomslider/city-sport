@@ -9,7 +9,7 @@ import { isCloudinaryImageUrl } from "@/lib/product-image";
 type Shop = { id: string; name: string; slug: string; gst_enabled: boolean; gst_rate: number; online_enabled: boolean };
 type Product = {
   id: string; product_id: string; shop_id: string; name: string; description: string; brand: string; category: string; variant: string; size: string; color: string;
-  section: "sports" | "nutrition"; sku: string | null; purchase_price: number; selling_price: number; stock: number; low_stock_at: number;
+  section: "sports" | "nutrition"; sku: string | null; purchase_price: number; selling_price: number; mrp: number | null; stock: number; low_stock_at: number;
   active: boolean; featured: boolean; sort_order: number; image_path: string | null; image_gallery: string[];
 };
 type Supplier = { id: string; shop_id: string; name: string; mobile: string; email: string; address: string };
@@ -20,6 +20,22 @@ type Sale = {
   mobile: string; subtotal: number; discount_pct: number; coupon_code: string | null; coupon_discount: number; tax_amount: number; total: number;
   sale_items: SaleItem[]; payments: Payment[];
 };
+type FulfillmentStatus = "not_applicable" | "pending" | "confirmed" | "preparing" | "ready" | "out_for_delivery" | "delivered" | "cancelled";
+type OnlineOrder = Sale & {
+  fulfillment_status: FulfillmentStatus;
+  customer_email: string | null;
+  delivery_type: "delivery" | "pickup";
+  delivery_address: string;
+  delivery_area: string;
+  delivery_landmark: string;
+  delivery_city: string;
+  delivery_postal_code: string;
+  delivery_latitude: number | null;
+  delivery_longitude: number | null;
+  delivery_instructions: string;
+  payment_preference: "cash" | "upi";
+};
+type ProgressStatus = Exclude<FulfillmentStatus, "not_applicable" | "pending" | "cancelled">;
 type Purchase = { id: string; supplier_id: string | null; purchase_date: string; total: number; paid: number; note: string; suppliers?: { name: string } | null };
 type Expense = { id: string; expense_date: string; category: string; description: string; amount: number };
 type Movement = { id: string; product_name: string; quantity_delta: number; reason: string; note: string; created_at: string };
@@ -79,6 +95,7 @@ async function saveProductPayload(
       sku: payload.sku,
       purchase_price: payload.purchase_price,
       selling_price: payload.selling_price,
+      mrp: payload.mrp,
       stock: payload.stock,
       low_stock_at: payload.low_stock_at,
       active: payload.active,
@@ -116,7 +133,7 @@ const today = () => {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
-const emptyDraft: Draft = { name: "", description: "", brand: "", category: "", section: "sports", variant: "", size: "", color: "", sku: "", purchase_price: 0, selling_price: 0, stock: 0, low_stock_at: 5, active: true, featured: false, sort_order: 0, image_path: null, image_gallery: [] };
+const emptyDraft: Draft = { name: "", description: "", brand: "", category: "", section: "sports", variant: "", size: "", color: "", sku: "", purchase_price: 0, selling_price: 0, mrp: null, stock: 0, low_stock_at: 5, active: true, featured: false, sort_order: 0, image_path: null, image_gallery: [] };
 const emptySupplierDraft: SupplierDraft = { name: "", mobile: "", email: "", address: "" };
 const productImages = (product: Pick<Product, "image_path" | "image_gallery">) => {
   const gallery = [...new Set((product.image_gallery || []).filter(isCloudinaryImageUrl))];
@@ -138,7 +155,7 @@ async function compressAdminProductImage(file: File): Promise<File> {
   return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".webp", { type: "image/webp" });
 }
 const navItems = [
-  ["dash", "Dashboard"], ["inv", "Inventory"], ["photos", "Bulk photos"], ["sell", "Billing"], ["sales", "Sales & orders"],
+  ["dash", "Dashboard"], ["inv", "Inventory"], ["orders", "Online orders"], ["photos", "Bulk photos"], ["sell", "Billing"], ["sales", "Counter sales"],
   ["buy", "Purchases"], ["stock", "Stock adjustments"], ["customers", "Customers"], ["reviews", "Reviews"],
   ["suppliers", "Suppliers"], ["expenses", "Expenses"], ["reports", "Reports"], ["settings", "Settings"],
 ] as const;
@@ -164,6 +181,9 @@ export default function Home() {
   const [editingSupplierId, setEditingSupplierId] = useState<string | null>(null);
   const [supplierDraft, setSupplierDraft] = useState<SupplierDraft>(emptySupplierDraft);
   const [sales, setSales] = useState<Sale[]>([]);
+  const [onlineOrders, setOnlineOrders] = useState<OnlineOrder[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [orderFilter, setOrderFilter] = useState<"open" | "all">("open");
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
@@ -248,6 +268,18 @@ export default function Home() {
     setMembers((results[6].data || []) as { user_id: string; role: string }[]);
   }, [shop]);
 
+  const loadOnlineOrders = useCallback(async () => {
+    if (!shop || !supabase) return;
+    setOrdersLoading(true);
+    try {
+      const { data, error: loadError } = await getSupabase().rpc("list_shop_online_orders", { p_shop_id: shop.id });
+      if (loadError) throw loadError;
+      setOnlineOrders((data || []) as OnlineOrder[]);
+    } finally {
+      setOrdersLoading(false);
+    }
+  }, [shop]);
+
   const loadCoupons = useCallback(async () => {
     if (!shop || role !== "owner") return;
     const { data, error: loadError } = await getSupabase().from("store_coupons")
@@ -304,6 +336,13 @@ export default function Home() {
   }, [shop, refresh]);
 
   useEffect(() => {
+    if (!shop || tab !== "orders") return;
+    loadOnlineOrders().catch((loadError: unknown) => {
+      setError(`Online orders could not be loaded. Apply migration 021 if it has not been installed. ${message(loadError)}`);
+    });
+  }, [shop, tab, loadOnlineOrders]);
+
+  useEffect(() => {
     if (!shop || role !== "owner" || tab !== "settings") return;
     setCouponError("");
     loadCoupons().catch((e) => setCouponError(message(e)));
@@ -327,6 +366,24 @@ export default function Home() {
     try { await work(); if (success) setNotice(success); }
     catch (e) { setError(message(e)); }
     finally { setBusy(false); }
+  }
+  async function notifyCustomerOrderStatus(saleId: string, status: Exclude<FulfillmentStatus, "not_applicable" | "pending">) {
+    try {
+      const { data: { session }, error: sessionError } = await getSupabase().auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!session) throw new Error("Sign in again.");
+      const response = await fetch("/api/push/order-status", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ saleId, status }),
+      });
+      const result = await response.json() as { error?: string; notified?: boolean; configured?: boolean };
+      if (!response.ok) throw new Error(result.error || "Push notification could not be sent.");
+      if (!result.configured) setError("Order status saved. Customer push notifications need VAPID keys configured.");
+      else if (!result.notified) setError("Order status saved, but this customer has no active push subscription.");
+    } catch (notifyError) {
+      setError(`Order status saved, but customer notification failed: ${message(notifyError)}`);
+    }
   }
   async function moderateReview(id: string, operation: "approve" | "hide" | "delete") {
     await action(async () => {
@@ -385,6 +442,7 @@ export default function Home() {
   async function logout() { await getSupabase().auth.signOut(); setUser(null); setShop(null); }
   async function sync() {
     await refresh();
+    if (tab === "orders") await loadOnlineOrders();
     if (!shop || !supabase || (role !== "owner" && role !== "staff")) return;
     const { data: { session }, error: sessionError } = await getSupabase().auth.getSession();
     if (sessionError || !session) throw new Error("Sign in again to refresh the public catalog.");
@@ -445,6 +503,31 @@ export default function Home() {
   }
 
   const paymentTotal = (sale: Sale) => (sale.payments || []).reduce((sum, item) => sum + Number(item.amount), 0);
+  const fulfillmentLabels: Record<FulfillmentStatus, string> = {
+    not_applicable: "—",
+    pending: "New order",
+    confirmed: "Confirmed",
+    preparing: "Preparing",
+    ready: "Ready",
+    out_for_delivery: "Out for delivery",
+    delivered: "Delivered / collected",
+    cancelled: "Cancelled",
+  };
+  function nextOrderStatus(order: OnlineOrder): ProgressStatus | null {
+    if (order.fulfillment_status === "confirmed") return "preparing";
+    if (order.fulfillment_status === "preparing") return "ready";
+    if (order.fulfillment_status === "ready") return order.delivery_type === "delivery" ? "out_for_delivery" : "delivered";
+    if (order.fulfillment_status === "out_for_delivery") return "delivered";
+    return null;
+  }
+  function nextOrderActionLabel(order: OnlineOrder) {
+    const next = nextOrderStatus(order);
+    if (next === "preparing") return "Start preparing";
+    if (next === "ready") return "Mark ready";
+    if (next === "out_for_delivery") return "Dispatch order";
+    if (next === "delivered") return order.delivery_type === "pickup" ? "Mark collected" : "Mark delivered";
+    return "";
+  }
   const purchasePaidTotal = (purchase: Purchase) =>
     Number(purchase.paid) + ((purchase as Purchase & { supplier_payments?: { amount: number }[] }).supplier_payments || []).reduce((sum, p) => sum + Number(p.amount), 0);
   const cartTotal = useMemo(() => cart.reduce((sum, row) => {
@@ -635,6 +718,9 @@ export default function Home() {
       if (imageFiles.some((image) => !["image/jpeg", "image/png", "image/webp"].includes(image.type) || image.size > 5 * 1024 * 1024 || image.size === 0)) {
         throw new Error("Each photo must be a JPG, PNG, or WebP image smaller than 5 MB.");
       }
+      if (draft.mrp !== null && draft.mrp < draft.selling_price) {
+        throw new Error("MRP must be equal to or greater than the selling price.");
+      }
       const currentVariant = editingProduct ? products.find((product) => product.id === editingProduct) : null;
       if (editingProduct && !currentVariant) throw new Error("The variant being edited is no longer available.");
       const productId = currentVariant?.product_id || crypto.randomUUID();
@@ -672,7 +758,7 @@ export default function Home() {
   };
   const startEditProduct = (product: Product) => {
     setEditingProduct(product.id);
-    setDraft({ name: product.name, description: product.description || "", brand: product.brand, category: product.category, section: product.section || "sports", variant: product.variant, size: product.size || "", color: product.color || "", sku: product.sku || "", purchase_price: Number(product.purchase_price), selling_price: Number(product.selling_price), stock: Number(product.stock), low_stock_at: Number(product.low_stock_at), active: product.active, featured: !!product.featured, sort_order: Number(product.sort_order || 0), image_path: product.image_path, image_gallery: product.image_gallery || [] });
+    setDraft({ name: product.name, description: product.description || "", brand: product.brand, category: product.category, section: product.section || "sports", variant: product.variant, size: product.size || "", color: product.color || "", sku: product.sku || "", purchase_price: Number(product.purchase_price), selling_price: Number(product.selling_price), mrp: product.mrp == null ? null : Number(product.mrp), stock: Number(product.stock), low_stock_at: Number(product.low_stock_at), active: product.active, featured: !!product.featured, sort_order: Number(product.sort_order || 0), image_path: product.image_path, image_gallery: product.image_gallery || [] });
     setImageFiles([]);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -971,21 +1057,128 @@ export default function Home() {
           <div><label>SKU / Barcode (optional)</label><input value={draft.sku || ""} onChange={(e) => setDraft({ ...draft, sku: e.target.value })} /></div>
           <div><label>Purchase price (₹)</label><input type="number" min="0" step="0.01" value={draft.purchase_price} onChange={(e) => setDraft({ ...draft, purchase_price: Number(e.target.value) })} /></div>
           <div><label>Selling price (₹)</label><input type="number" min="0" step="0.01" value={draft.selling_price} onChange={(e) => setDraft({ ...draft, selling_price: Number(e.target.value) })} /></div>
+          <div><label>MRP / original price (₹, optional)</label><input type="number" min={draft.selling_price} step="0.01" value={draft.mrp ?? ""} onChange={(e) => setDraft({ ...draft, mrp: e.target.value === "" ? null : Number(e.target.value) })} /></div>
           <div><label>{editingProduct ? "Current stock (adjust below)" : "Opening stock for this size/colour"}</label><input type="number" min="0" disabled={!!editingProduct} value={draft.stock} onChange={(e) => setDraft({ ...draft, stock: Number(e.target.value) })} /></div>
           <div><label>Low-stock alert below</label><input type="number" min="0" value={draft.low_stock_at} onChange={(e) => setDraft({ ...draft, low_stock_at: Number(e.target.value) })} /></div>
           <div className="product-photo-field"><label>Product photos (up to 8 · JPG, PNG or WebP · max 5 MB each)</label><input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(e) => setImageFiles(Array.from(e.target.files || []))} />{imageFiles.length > 0 && <small className="muted">{imageFiles.length} new photo{imageFiles.length === 1 ? "" : "s"} selected; existing photos will be kept.</small>}<div className="product-photo-previews">{productImages(draft).map((image) => <div className="product-photo-preview" key={image}><img className="product-preview" src={image} alt="Product photo" /><button type="button" className="btn alt small" onClick={() => { const images = productImages(draft).filter((current) => current !== image); setDraft({ ...draft, image_gallery: images, image_path: images[0] || null }); }}>Remove</button></div>)}</div></div>
         </div><p className="muted">Each size/colour combination has its own stock. Add each combination as a separate inventory item using the same product name.</p><div className="actions"><button className="btn" disabled={busy}>{editingProduct ? "Save changes" : "Add product"}</button>{editingProduct && <button type="button" className="btn alt" onClick={() => { setDraft(emptyDraft); setImageFiles([]); setEditingProduct(null); }}>Cancel</button>}</div>
       </form>}
       <div className="card"><div className="bar"><input placeholder="Search name, brand, category, SKU..." value={search} onChange={(e) => setSearch(e.target.value)} />{stat("Products", products.length)}</div>
-        {table(role === "owner" ? ["Product", "Brand / category", "SKU / Barcode", "Cost", "Price", "Stock", "Actions"] : ["Product", "Brand / category", "SKU / Barcode", "Price", "Stock"], filteredProducts.map((p) => {
+        {table(role === "owner" ? ["Product", "Brand / category", "SKU / Barcode", "Cost", "Price", "MRP", "Stock", "Actions"] : ["Product", "Brand / category", "SKU / Barcode", "Price", "Stock"], filteredProducts.map((p) => {
           const firstImage = productImages(p)[0];
           const cells: ReactNode[] = [<>{firstImage && <img className="product-thumb" src={firstImage} alt="" />}<b>{productLabel(p)}</b>{!p.active && <span className="tag low">Inactive</span>}</>, `${p.brand || "—"} · ${p.category || "—"}`, `${p.sku || "—"}`];
           if (role === "owner") cells.push(money(Number(p.purchase_price)));
-          cells.push(money(Number(p.selling_price)), <span className={`tag ${p.stock === 0 ? "out" : p.stock <= p.low_stock_at ? "low" : ""}`}>{p.stock}</span>);
+          cells.push(money(Number(p.selling_price)));
+          if (role === "owner") cells.push(p.mrp == null ? "—" : money(Number(p.mrp)));
+          cells.push(<span className={`tag ${p.stock === 0 ? "out" : p.stock <= p.low_stock_at ? "low" : ""}`}>{p.stock}</span>);
           if (role === "owner") cells.push(<div className="actions"><button className="btn alt small" onClick={() => startEditProduct(p)}>Edit</button><button className="btn alt small" onClick={() => void action(async () => { const { error: updateError } = await getSupabase().from("products").update({ active: !p.active }).eq("id", p.id); if (updateError) throw updateError; await sync(); }, p.active ? "Product hidden." : "Product activated.")}>{p.active ? "Hide" : "Activate"}</button></div>);
           return cells;
         }))}
       </div>
+    </>;
+  } else if (tab === "orders") {
+    const openOrders = onlineOrders.filter((order) => !["delivered", "cancelled"].includes(order.fulfillment_status));
+    const visibleOrders = orderFilter === "open" ? openOrders : onlineOrders;
+    content = <>
+      <div className="card">
+        <h2>Online orders</h2>
+        <p className="muted">Review customer details, confirm stock, then move each order through preparation, delivery or pickup. Stock is deducted only when confirmed.</p>
+        <div className="order-list-toolbar">
+          <div className="order-count"><b>{openOrders.length}</b><span>open orders</span></div>
+          <div className="actions">
+            <button className={`btn small ${orderFilter === "open" ? "" : "alt"}`} onClick={() => setOrderFilter("open")}>Open ({openOrders.length})</button>
+            <button className={`btn small ${orderFilter === "all" ? "" : "alt"}`} onClick={() => setOrderFilter("all")}>All ({onlineOrders.length})</button>
+            <button className="btn alt small" disabled={busy} onClick={() => void action(sync)}>Refresh orders</button>
+          </div>
+        </div>
+      </div>
+      {ordersLoading ? <div className="card empty">Loading online orders…</div> : visibleOrders.length ? <div className="online-order-list">{visibleOrders.map((order) => {
+        const paidAmount = paymentTotal(order);
+        const dueAmount = Math.max(0, Number(order.total) - paidAmount);
+        const saleDate = new Date(order.sale_date);
+        const dateLabel = Number.isNaN(saleDate.getTime())
+          ? "—"
+          : saleDate.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+        const addressParts = [
+          order.delivery_address,
+          order.delivery_area,
+          order.delivery_landmark && `Near ${order.delivery_landmark}`,
+          order.delivery_city,
+          order.delivery_postal_code,
+        ].filter(Boolean);
+        const mapQuery = order.delivery_latitude !== null && order.delivery_longitude !== null
+          ? `${order.delivery_latitude},${order.delivery_longitude}`
+          : addressParts.join(", ");
+        const nextStatus = nextOrderStatus(order);
+        const canCancel = ["pending", "confirmed", "preparing", "ready"].includes(order.fulfillment_status);
+        const customerMessage = `Hello ${order.customer_name}, update for City Sports order B${order.bill_no}: ${fulfillmentLabels[order.fulfillment_status]}.`;
+        return <article className="online-order-card" key={order.id}>
+          <header className="online-order-heading">
+            <div><b>Order B{order.bill_no} · #{order.id.slice(0, 8).toUpperCase()}</b><small>{dateLabel}</small></div>
+            <span className={`tag ${order.fulfillment_status === "pending" ? "low" : order.fulfillment_status === "cancelled" ? "out" : order.fulfillment_status === "delivered" ? "" : "blue"}`}>{fulfillmentLabels[order.fulfillment_status]}</span>
+          </header>
+          <div className="online-order-grid">
+            <section>
+              <h3>Customer</h3>
+              <b>{order.customer_name || "—"}</b>
+              <a href={`tel:${order.mobile}`}>{order.mobile}</a>
+              {order.customer_email && <a href={`mailto:${order.customer_email}`}>{order.customer_email}</a>}
+            </section>
+            <section>
+              <h3>{order.delivery_type === "delivery" ? "Delivery address" : "Fulfillment"}</h3>
+              {order.delivery_type === "delivery" ? <>
+                <p>{addressParts.length ? addressParts.join(", ") : "Address not provided on this older order."}</p>
+                {mapQuery && <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`} target="_blank" rel="noreferrer">Open map ↗</a>}
+                {order.delivery_instructions && <small>Instructions: {order.delivery_instructions}</small>}
+              </> : <p>Store pickup · payment at pickup</p>}
+            </section>
+            <section>
+              <h3>Items</h3>
+              <ul className="online-order-items">{order.sale_items.map((item) => <li key={item.id}>
+                <span>{item.product_name} × {item.quantity}</span><b>{money(Number(item.unit_price) * item.quantity)}</b>
+              </li>)}</ul>
+              {order.coupon_code && <small>Coupon {order.coupon_code} · −{money(Number(order.coupon_discount))}</small>}
+            </section>
+            <section>
+              <h3>Payment</h3>
+              <b>{money(Number(order.total))}</b>
+              <small>Preferred: {order.payment_preference.toUpperCase()} · Received: {money(paidAmount)}</small>
+              <small className={dueAmount ? "bad" : "good"}>Due: {money(dueAmount)}</small>
+            </section>
+          </div>
+          <footer className="online-order-actions">
+            {order.fulfillment_status === "pending" && <button className="btn" disabled={busy} onClick={() => void action(async () => {
+              const { error: confirmError } = await getSupabase().rpc("confirm_variant_online_order", { p_sale_id: order.id });
+              if (confirmError) throw confirmError;
+              await sync();
+              await notifyCustomerOrderStatus(order.id, "confirmed");
+            }, "Order confirmed; stock deducted.")}>Confirm order</button>}
+            {nextStatus && <button className="btn" disabled={busy} onClick={() => void action(async () => {
+              const { error: statusError } = await getSupabase().rpc("update_online_order_status", {
+                p_sale_id: order.id,
+                p_next_status: nextStatus,
+              });
+              if (statusError) throw statusError;
+              await sync();
+              await notifyCustomerOrderStatus(order.id, nextStatus);
+            }, `Order marked ${fulfillmentLabels[nextStatus].toLowerCase()}.`)}>{nextOrderActionLabel(order)}</button>}
+            {canCancel && <button className="btn red small" disabled={busy || paidAmount > 0} title={paidAmount > 0 ? "Refund the recorded payment before cancelling." : undefined} onClick={() => {
+              if (!confirm(`Cancel order B${order.bill_no}?${order.fulfillment_status === "pending" ? "" : " Deducted stock will be returned to inventory."}`)) return;
+              void action(async () => {
+                const { error: cancelError } = await getSupabase().rpc("update_online_order_status", {
+                  p_sale_id: order.id,
+                  p_next_status: "cancelled",
+                });
+                if (cancelError) throw cancelError;
+                await sync();
+                await notifyCustomerOrderStatus(order.id, "cancelled");
+              }, "Order cancelled.");
+            }}>Cancel order</button>}
+            {order.fulfillment_status === "delivered" && dueAmount > 0 && <button className="btn alt small" disabled={busy} onClick={() => void receivePayment(order)}>Record payment</button>}
+            {order.mobile && <a className="btn alt small" href={`https://wa.me/91${encodeURIComponent(order.mobile)}?text=${encodeURIComponent(customerMessage)}`} target="_blank" rel="noreferrer">Message customer</a>}
+          </footer>
+        </article>;
+      })}</div> : <div className="card empty">{orderFilter === "open" ? "No open online orders." : "No online orders received yet."}</div>}
     </>;
   } else if (tab === "photos") {
     const missingPhotos = products.filter((product) => productImages(product).length === 0);
@@ -1026,8 +1219,8 @@ export default function Home() {
       <div className="actions"><button className="btn" disabled={busy} onClick={() => setPaid(billTotal)}>Mark fully paid</button><button className="btn" disabled={busy} onClick={() => void finishSale()}>Complete bill</button><button className="btn alt" onClick={() => setCart([])}>Clear</button></div>
       <p className="muted">Unpaid/part-paid bills require a valid 10-digit Indian mobile number. GST is calculated at the configured shop rate.</p></>}</div>;
   } else if (tab === "sales") {
-    const activeSales = sales.filter((s) => s.status !== "cancelled");
-    content = <div className="card"><h2>Sales &amp; online orders</h2><p className="muted">Online requests do not reserve stock until confirmed. Confirmation checks and deducts stock atomically, preventing overselling against counter sales.</p>
+    const activeSales = sales.filter((s) => s.source === "counter" && s.status !== "cancelled");
+    content = <div className="card"><h2>Counter sales</h2><p className="muted">Online customer orders are managed separately in Online orders.</p>
       {editingSale && <div className="card"><h2>Edit bill B{editingSale.bill_no}</h2><div className="row"><div><label>Customer name</label><input value={editCustomer} onChange={(e) => setEditCustomer(e.target.value)} /></div><div><label>Mobile</label><input inputMode="numeric" maxLength={10} value={editMobile} onChange={(e) => setEditMobile(e.target.value)} /></div><div><label>Discount (%)</label><input type="number" min="0" max="100" value={editDiscount} onChange={(e) => setEditDiscount(Number(e.target.value))} /></div></div>
         {table(["Product", "Available", "Bill quantity", ""], editItems.map((row) => { const p = products.find((item) => item.id === row.product_id); return [p?.name || "Removed product", p ? p.stock + (editingSale.sale_items.find((item) => item.product_id === p.id)?.quantity || 0) : "—", <input type="number" min="0" value={row.quantity} onChange={(e) => { const quantity = Math.max(0, Number(e.target.value)); setEditItems(editItems.map((item) => item.product_id === row.product_id ? { ...item, quantity } : item)); }} />, <button className="btn red small" onClick={() => setEditItems(editItems.filter((item) => item.product_id !== row.product_id))}>Remove</button>]; }))}
         <div className="actions"><button className="btn" disabled={busy || !editItems.some((item) => item.quantity > 0)} onClick={() => void saveSaleEdit()}>Save bill changes</button><button className="btn alt" onClick={() => setEditingSale(null)}>Cancel</button></div>
@@ -1048,7 +1241,6 @@ export default function Home() {
           money(Number(s.total)),
           <>{money(got)} / <span className={due ? "bad" : "good"}>{money(due)}</span></>,
           <div className="actions">
-            {s.source === "online" && s.status === "pending" && <button className="btn alt small" onClick={() => void action(async () => { const { error: confirmError } = await getSupabase().rpc("confirm_online_order", { p_sale_id: s.id }); if (confirmError) throw confirmError; await sync(); }, "Order confirmed; stock deducted.")}>Confirm</button>}
             {due > 0 && <button className="btn alt small" onClick={() => void receivePayment(s)}>Receive</button>}
             {s.mobile && <a className="btn alt small" target="_blank" rel="noreferrer" href={`https://wa.me/${encodeURIComponent(`91${s.mobile}`)}?text=${encodeURIComponent(whatsapp)}`}>WhatsApp bill</a>}
             <button className="btn alt small" onClick={() => printSale(s, "small")}>Small PDF</button>
@@ -1056,7 +1248,6 @@ export default function Home() {
               <button className="btn alt small" onClick={() => startEditSale(s)}>Edit</button>
               <button className="btn red small" onClick={() => void deleteSale(s)}>Delete</button>
             </>}
-            {s.source === "online" && s.status === "pending" && <button className="btn red small" onClick={() => { if (confirm("Cancel this online order?")) void action(async () => { const { error: cancelError } = await getSupabase().rpc("cancel_online_order", { p_sale_id: s.id }); if (cancelError) throw cancelError; await sync(); }, "Order cancelled."); }}>Cancel</button>}
             <button className="btn alt small" onClick={() => printSale(s, "a4")}>Print A4</button>
           </div>,
         ];
@@ -1140,29 +1331,37 @@ export default function Home() {
     const backup = async () => {
       await action(async () => {
         const results = await Promise.all([
-          getSupabase().rpc("list_shop_products_with_images", { p_shop_id: activeShop.id }),
-          getSupabase().rpc("list_shop_sales", { p_shop_id: activeShop.id }),
+          getSupabase().from("products").select("*").eq("shop_id", activeShop.id),
+          getSupabase().from("product_variants").select("*").eq("shop_id", activeShop.id),
+          getSupabase().rpc("list_shop_sales_with_variants", { p_shop_id: activeShop.id }),
           getSupabase().from("purchases").select("*,purchase_items(*),supplier_payments(amount,paid_at)").eq("shop_id", activeShop.id),
           getSupabase().from("suppliers").select("*").eq("shop_id", activeShop.id),
           getSupabase().from("expenses").select("*").eq("shop_id", activeShop.id),
           getSupabase().from("stock_movements").select("*").eq("shop_id", activeShop.id),
+          getSupabase().from("product_reviews").select("id,product_id,rating,name,comment,status,created_at"),
         ]);
         const failed = results.find((result) => result.error);
         if (failed?.error) throw failed.error;
         const data = {
           shop: activeShop,
           products: results[0].data || [],
-          sales: results[1].data || [],
-          purchases: results[2].data || [],
-          suppliers: results[3].data || [],
-          expenses: results[4].data || [],
-          stock_movements: results[5].data || [],
+          product_variants: results[1].data || [],
+          sales: results[2].data || [],
+          purchases: results[3].data || [],
+          suppliers: results[4].data || [],
+          expenses: results[5].data || [],
+          stock_movements: results[6].data || [],
+          product_reviews: results[7].data || [],
         };
         const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
-        link.href = url; link.download = "sportshub-backup.json"; link.click();
-        URL.revokeObjectURL(url);
+        link.href = url;
+        link.download = "sportshub-backup.json";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       }, "Backup downloaded.");
     };
     const restoreBackup = async (file: File | undefined) => {
@@ -1172,7 +1371,7 @@ export default function Home() {
       catch { setError("Backup file is not valid JSON."); return; }
       if (!confirm("Replace all current products, sales, purchases, suppliers, stock movements and expenses with this backup?")) return;
       await action(async () => {
-        const { error: restoreError } = await getSupabase().rpc("restore_shop_backup_with_images", { p_shop_id: activeShop.id, p_data: data });
+        const { error: restoreError } = await getSupabase().rpc("restore_shop_backup_with_variants", { p_shop_id: activeShop.id, p_data: data });
         if (restoreError) throw restoreError;
         const { data: updatedShop, error: shopError } = await getSupabase().from("shops").select("*").eq("id", activeShop.id).single();
         if (shopError) throw shopError;
@@ -1228,14 +1427,14 @@ export default function Home() {
       <div className="card"><h2>Public marketplace</h2><p>The website homepage is your catalog and order page:</p><a href="/" target="_blank" rel="noreferrer">{typeof window !== "undefined" ? window.location.origin : ""}/</a><p className="muted">Orders start as pending requests. Stock is deducted only when the owner confirms the order. No payment gateway is enabled.</p></div>
       <div className="card"><h2>Team · {role === "owner" ? "Owner" : "Counter staff"}</h2>{role === "owner" ? <><form onSubmit={(event) => { event.preventDefault(); void action(async () => { const { error: inviteError } = await getSupabase().rpc("invite_staff", { p_shop_id: activeShop.id, p_email: inviteEmail }); if (inviteError) throw inviteError; setInviteEmail(""); }, "Staff invitation saved. Ask them to create an account with this email."); }}><div className="row"><div><label>Invite staff email</label><input type="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} /></div><button className="btn">Invite staff</button></div></form>{table(["User ID", "Role"], members.map((m) => [m.user_id, m.role]))}</> : <p className="muted">Only the shop owner can invite staff or change shop settings.</p>}</div>
       <div className="card"><h2>Theme &amp; backup</h2><div className="actions"><button className="btn alt" onClick={() => { const next = theme === "dark" ? "light" : "dark"; setTheme(next); document.documentElement.dataset.theme = next; localStorage.setItem("sportshub-theme", next); }}>Switch to {theme === "dark" ? "light" : "dark"} theme</button><button className="btn" disabled={busy} onClick={() => void backup()}>Download backup</button></div>
-        <p className="muted">Backups contain shop records; store the file privately. You can restore a SportsHub JSON backup, including one exported by the old HTML app. Restoring replaces this shop&apos;s records.</p>
+        <p className="muted">Backups include products, variants, sales, supplier data, expenses, stock movements and reviews. Store the file privately. Restore replaces this shop&apos;s current records.</p>
         <label>Restore JSON backup</label><input type="file" accept=".json,application/json" disabled={busy} onChange={(e) => { void restoreBackup(e.target.files?.[0]); e.currentTarget.value = ""; }} />
       </div></>;
   }
 
   return <>
     <header><div><h1>🏅 {shop.name}</h1><small>Inventory &amp; Accounts · {role}</small></div><span className="muted">{user.email}</span><div className="actions">{role === "owner" && <button className="btn alt small" onClick={() => setTab("reviews")}>Reviews <span className="tag">{reviews.filter((review) => review.status === "pending").length}</span></button>}<a className="btn alt small" href="/">Marketplace</a><button className="btn alt small" onClick={() => void action(sync)}>Refresh</button><button className="btn alt small" onClick={() => void logout()}>Sign out</button></div></header>
-    <nav>{navItems.filter(([key]) => role === "owner" || ["dash", "inv", "sell", "sales", "customers"].includes(key)).map(([key, title]) => <button key={key} className={tab === key ? "active" : ""} onClick={() => { setTab(key); setError(""); setNotice(""); }}>{title}</button>)}</nav>
+    <nav>{navItems.filter(([key]) => role === "owner" || ["dash", "inv", "orders", "sell", "sales", "customers"].includes(key)).map(([key, title]) => <button key={key} className={tab === key ? "active" : ""} onClick={() => { setTab(key); setError(""); setNotice(""); }}>{title}{key === "orders" && onlineOrders.filter((order) => order.fulfillment_status === "pending").length > 0 && <span className="tag low">{onlineOrders.filter((order) => order.fulfillment_status === "pending").length}</span>}</button>)}</nav>
     <main>{error && <div className="error notice">{error}</div>}{notice && <div className="success notice">{notice}</div>}{content}</main>
   </>;
 }

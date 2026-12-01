@@ -1,13 +1,17 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { isCloudinaryImageUrl, optimizedProductImageSrcSet, optimizedProductImageUrl } from "@/lib/product-image";
+import { isCloudinaryImageUrl, optimizedProductImageUrl } from "@/lib/product-image";
 import { useCommerce } from "@/components/CommerceProvider";
-import { loadMarketplaceCatalog, money, type Product, type Store } from "@/lib/marketplace";
-import { matchesProductSlug, productHref, productSlug } from "@/lib/product-slug";
+import CartQuantityControl from "@/components/CartQuantityControl";
+import ProductPrice from "@/components/ProductPrice";
+import InstallAppButton from "@/components/InstallAppButton";
+import { loadMarketplaceCatalog, type Product, type Store } from "@/lib/marketplace";
+import { matchesProductSlug, productHref } from "@/lib/product-slug";
 import { supabase } from "@/lib/supabase";
 
 type Review = { id: string; rating: number; name: string; comment: string | null; created_at: string };
@@ -55,15 +59,15 @@ function useApprovedReviews(productId: string | undefined, refreshKey: number) {
   return { reviews, error };
 }
 
-function SimilarProductCard({ product }: { product: Product }) {
+function SimilarProductCard({ product, catalog }: { product: Product; catalog: Product[] }) {
   const image = (product.image_gallery || []).find(isCloudinaryImageUrl)
     || product.image_path
     || (product.product_image_gallery || []).find(isCloudinaryImageUrl)
     || product.product_image_path;
   return <article className="cs-product-card cs-similar-card">
-    <Link className="cs-product-card-link" href={productHref(product)} aria-label={`View ${product.name} details`} />
+    <Link className="cs-product-card-link" href={productHref(product, catalog)} aria-label={`View ${product.name} details`} />
       <div className="cs-similar-image">{isCloudinaryImageUrl(image)
-        ? <img src={optimizedProductImageUrl(image, 400)} srcSet={optimizedProductImageSrcSet(image, [320, 400, 640, 960])} sizes="(max-width: 600px) 50vw, (max-width: 1000px) 33vw, 25vw" alt={product.name} loading="lazy" decoding="async" width="400" height="400" />
+        ? <Image src={image} loader={({ src, width }) => optimizedProductImageUrl(src, width)} sizes="(max-width: 600px) 50vw, (max-width: 1000px) 33vw, 25vw" alt={product.name} loading="lazy" width={400} height={400} />
         : <div className="cs-product-image-placeholder" aria-hidden="true"><span>🏆</span><b>CITY <em>SPORTS</em></b></div>}</div>
       <div className="cs-product-info">
         <span className="cs-category-tag">{product.category || "Sports"}</span>
@@ -71,7 +75,7 @@ function SimilarProductCard({ product }: { product: Product }) {
         <p className="cs-product-brand">{product.brand || "City Sports collection"}</p>
         <div className="cs-product-color-dots" aria-hidden="true" />
         <div className="cs-product-bottom"><div>
-          <strong>{money(Number(product.selling_price))}</strong>
+          <ProductPrice price={Number(product.selling_price)} mrp={product.mrp} />
           <RatingSummary average={Number(product.rating_average || 0)} count={Number(product.rating_count || 0)} />
           {product.stock > 0 ? <small>{product.stock} available</small> : <small className="cs-out-stock">Out of stock</small>}
         </div></div>
@@ -79,17 +83,31 @@ function SimilarProductCard({ product }: { product: Product }) {
   </article>;
 }
 
-export default function ProductDetails({ slug }: { slug: string }) {
+export default function ProductDetails({
+  slug,
+  initialStore,
+  initialProducts,
+}: {
+  slug: string;
+  initialStore?: Store;
+  initialProducts?: Product[];
+}) {
   const router = useRouter();
-  const { cart, wishlist, addToCart, toggleWishlist, storageError } = useCommerce();
-  const [store, setStore] = useState<Store | null>(null);
-  const [products, setProducts] = useState<Product[]>([]);
+  const { cart, wishlist, toggleWishlist, storageError } = useCommerce();
+  const [store, setStore] = useState<Store | null>(initialStore || null);
+  const [products, setProducts] = useState<Product[]>(initialProducts || []);
   const [selectedId, setSelectedId] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialProducts);
   const [error, setError] = useState("");
   const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
+    if (initialProducts && retryKey === 0) {
+      setStore(initialStore || null);
+      setProducts(initialProducts);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     setProducts([]);
     setSelectedId("");
@@ -105,9 +123,9 @@ export default function ProductDetails({ slug }: { slug: string }) {
       if (!cancelled) setLoading(false);
     });
     return () => { cancelled = true; };
-  }, [slug, retryKey]);
+  }, [slug, retryKey, initialProducts, initialStore]);
 
-  const requestedProduct = products.find((product) => matchesProductSlug(product, slug));
+  const requestedProduct = products.find((product) => matchesProductSlug(product, slug, products));
   const family = useMemo(() => requestedProduct
     ? products.filter((product) => productFamilyKey(product) === productFamilyKey(requestedProduct))
     : [], [products, requestedProduct]);
@@ -188,6 +206,7 @@ export default function ProductDetails({ slug }: { slug: string }) {
         <nav className="cs-nav-links" aria-label="Main navigation">
           <Link href="/sports">Sports</Link><Link href="/nutrition">Nutrition</Link><Link href="/cart">Cart ({itemCount})</Link>
         </nav>
+        <div className="cs-header-actions"><InstallAppButton /></div>
       </div>
     </header>
 
@@ -212,7 +231,7 @@ export default function ProductDetails({ slug }: { slug: string }) {
             <h1>{product.name}</h1>
             <p className="cs-product-brand">{product.brand || "City Sports collection"}</p>
             <RatingSummary average={Number(product.rating_average || 0)} count={Number(product.rating_count || 0)} />
-            <strong className="cs-detail-price">{money(Number(product.selling_price))}</strong>
+            <ProductPrice className="cs-detail-price" price={Number(product.selling_price)} mrp={product.mrp} />
             <p className={`cs-detail-stock${product.stock < 1 ? " out-of-stock" : ""}`}>
               {product.stock < 1 ? "Out of stock" : product.stock <= 3 ? `Only ${product.stock} left` : `${product.stock} available`}
             </p>
@@ -222,7 +241,7 @@ export default function ProductDetails({ slug }: { slug: string }) {
             </div>}
             {product.description?.trim() && <div className="cs-detail-description"><h2>Product details</h2><p>{product.description}</p></div>}
             <div className="cs-detail-actions">
-              <button className="cs-add" type="button" disabled={product.stock < 1} onClick={() => addToCart(product.id, product.stock)}>{product.stock > 0 ? "+ Add to cart" : "Out of stock"}</button>
+              <CartQuantityControl productId={product.id} productName={product.name} stock={product.stock} addLabel="+ Add to cart" detail />
               <button className="cs-whatsapp-order" type="button" onClick={openWhatsApp}>Order on WhatsApp</button>
               <button className={`cs-detail-wishlist${wishlist.includes(product.id) ? " active" : ""}`} type="button" aria-pressed={wishlist.includes(product.id)} onClick={() => toggleWishlist(product.id)}>{wishlist.includes(product.id) ? "♥ Saved" : "♡ Save to wishlist"}</button>
             </div>
@@ -246,10 +265,16 @@ export default function ProductDetails({ slug }: { slug: string }) {
       <section className="cs-similar-section">
         <div className="cs-section-title"><small>— More from this category</small><h2>You may <span>also like</span></h2></div>
         {recommendations.length
-          ? <div className="cs-product-grid cs-similar-grid" aria-label="Similar product suggestions">{recommendations.map((suggestion) => <SimilarProductCard key={productFamilyKey(suggestion)} product={suggestion} />)}</div>
+          ? <div className="cs-product-grid cs-similar-grid" aria-label="Similar product suggestions">{recommendations.map((suggestion) => <SimilarProductCard key={productFamilyKey(suggestion)} product={suggestion} catalog={products} />)}</div>
           : <p className="cs-empty">No similar products are available right now.</p>}
       </section>
     </> : !error && !loading && <section className="cs-detail-shell"><div className="cs-empty">This product is no longer available.<br /><Link href="/">Browse the collection</Link></div></section>}
-    <footer className="cs-footer"><b>CITY SPORTS</b><p>Gear up. Game on.</p></footer>
+    <footer className="cs-footer">
+      <b>CITY SPORTS</b><p>Gear up. Game on.</p>
+      <nav className="cs-legal-links" aria-label="Legal and company links">
+        <Link href="/terms">Terms of use</Link><Link href="/privacy">Privacy</Link><Link href="/legal">Legal notice</Link><Link href="/company">Company</Link>
+      </nav>
+      <small>© {new Date().getFullYear()} City Sports. All rights reserved.</small>
+    </footer>
   </main>;
 }

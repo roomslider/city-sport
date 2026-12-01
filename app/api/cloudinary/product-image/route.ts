@@ -38,8 +38,13 @@ export async function POST(request: Request) {
   const productId = form.get("productId");
   const variantId = form.get("variantId");
   const shareColorPhoto = form.get("shareColorPhoto") === "true";
+  const replaceIndexValue = form.get("replaceIndex");
+  const replaceIndex = replaceIndexValue === null ? null : Number(replaceIndexValue);
   if (!files.length || files.length > 8 || files.some((file) => !(file instanceof File)) || typeof shopId !== "string" || typeof productId !== "string") {
     return failure("Choose 1 to 8 product photos, and provide a shop and product.", 400);
+  }
+  if (replaceIndex !== null && (!Number.isSafeInteger(replaceIndex) || replaceIndex < 0 || files.length !== 1)) {
+    return failure("Replace one existing photo at a time.", 400);
   }
   const images = files as File[];
   if (images.some((image) => !allowedTypes.has(image.type) || image.size > maxImageSize || image.size === 0)) {
@@ -87,7 +92,10 @@ export async function POST(request: Request) {
       existingGallery.push(product.image_path);
     }
   }
-  if (existingGallery.length + images.length > 8) {
+  if (replaceIndex !== null && replaceIndex >= existingGallery.length) {
+    return failure("The photo selected for replacement is no longer in this gallery.", 409);
+  }
+  if (replaceIndex === null && existingGallery.length + images.length > 8) {
     return failure("A product can have up to 8 photos. Remove photos before adding more.", 400);
   }
 
@@ -119,7 +127,9 @@ export async function POST(request: Request) {
       return failure(`Cloudinary upload failed: ${error instanceof Error ? error.message : String(error)}`, 502);
     }
   }
-  const imageGallery = [...existingGallery, ...uploadedImages];
+  const imageGallery = [...existingGallery];
+  if (replaceIndex === null) imageGallery.push(...uploadedImages);
+  else imageGallery[replaceIndex] = uploadedImages[0];
 
   const saveResult = typeof variantId === "string" && variantId
     ? shareColorPhoto

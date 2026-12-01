@@ -1,16 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 
-export default function CustomerAccountMenu() {
+function vapidKeyBytes(value: string) {
+  const padding = "=".repeat((4 - value.length % 4) % 4);
+  const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(window.atob(base64), (character) => character.charCodeAt(0));
+}
+
+export default function CustomerAccountMenu({ shopId = "" }: { shopId?: string }) {
   const [user, setUser] = useState<User | null>(null);
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | "unsupported">("default");
   const [directionsUrl, setDirectionsUrl] = useState("");
   const [busy, setBusy] = useState(false);
+  const [locationReminder, setLocationReminder] = useState<5 | 10 | null>(null);
+  const locationReminderTimers = useRef<number[]>([]);
+
+  const clearLocationReminders = () => {
+    locationReminderTimers.current.forEach((timer) => window.clearTimeout(timer));
+    locationReminderTimers.current = [];
+  };
+
+  useEffect(() => () => clearLocationReminders(), []);
 
   useEffect(() => {
     if (!supabase) return;
@@ -31,6 +46,11 @@ export default function CustomerAccountMenu() {
     setNotificationPermission(typeof window !== "undefined" && "Notification" in window
       ? Notification.permission
       : "unsupported");
+    if ("serviceWorker" in navigator) {
+      void navigator.serviceWorker.register("/sw.js").catch((error: unknown) => {
+        console.error("Could not register the push notification service worker.", error);
+      });
+    }
   }, []);
 
   const signInWithGoogle = async () => {
@@ -59,13 +79,47 @@ export default function CustomerAccountMenu() {
     try {
       const permission = await Notification.requestPermission();
       setNotificationPermission(permission);
-      setMessage(permission === "granted"
-        ? "Notifications enabled on this device."
-        : permission === "denied"
+      if (permission !== "granted") {
+        setMessage(permission === "denied"
           ? "Notifications are blocked in browser settings."
           : "Notification permission was not granted.");
-    } catch {
-      setMessage("Could not request notification permission in this browser.");
+        return;
+      }
+
+      const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      if (!publicKey) {
+        setMessage("Notifications are enabled in this browser, but Web Push needs the VAPID key configured on the deployed site.");
+        return;
+      }
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+        setMessage("This browser does not support background push notifications.");
+        return;
+      }
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription()
+        || await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: vapidKeyBytes(publicKey) });
+
+      if (user && shopId && supabase) {
+        const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (session) {
+          const response = await fetch("/api/push/subscribe", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ shopId, subscription: subscription.toJSON() }),
+          });
+          const result = await response.json() as { error?: string; saved?: boolean };
+          if (!response.ok) throw new Error(result.error || "Push subscription could not be saved.");
+          if (result.saved) {
+            setMessage("Notifications enabled. You will be notified about new online orders.");
+            return;
+          }
+        }
+      }
+      setMessage("Notifications enabled. We’ll use this device for order updates after you place an order.");
+    } catch (error) {
+      console.error("Could not enable Web Push notifications.", error);
+      setMessage(error instanceof Error ? error.message : "Could not enable push notifications in this browser.");
     }
   };
 
@@ -78,6 +132,8 @@ export default function CustomerAccountMenu() {
     setMessage("");
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
+        clearLocationReminders();
+        setLocationReminder(null);
         setDirectionsUrl(`https://www.google.com/maps/dir/?api=1&origin=${coords.latitude},${coords.longitude}&destination=22.6975%2C75.8763611&travelmode=driving`);
         setMessage("Location is only used to create directions on your device.");
         setBusy(false);
@@ -86,6 +142,13 @@ export default function CustomerAccountMenu() {
         setMessage(error.code === error.PERMISSION_DENIED
           ? "Location permission was denied. You can change it in browser settings."
           : "Could not get your location. Please try again.");
+        if (error.code === error.PERMISSION_DENIED && locationReminderTimers.current.length === 0) {
+          clearLocationReminders();
+          locationReminderTimers.current = [
+            window.setTimeout(() => setLocationReminder(5), 5 * 60 * 1000),
+            window.setTimeout(() => setLocationReminder(10), 10 * 60 * 1000),
+          ];
+        }
         setBusy(false);
       },
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
@@ -103,6 +166,11 @@ export default function CustomerAccountMenu() {
   const avatar = user?.user_metadata?.avatar_url || user?.user_metadata?.picture;
 
   return <div className="cs-account">
+    {locationReminder && <div className="cs-location-reminder" role="status">
+      <span><b>{locationReminder}-minute reminder:</b> location access was declined. Change your browser’s site permission, then retry.</span>
+      <button type="button" onClick={requestLocation} disabled={busy}>{busy ? "Trying…" : "Retry location"}</button>
+      <button type="button" aria-label="Dismiss location reminder" onClick={() => setLocationReminder(null)}>×</button>
+    </div>}
     <button
       type="button"
       className="cs-profile-button"
@@ -117,7 +185,7 @@ export default function CustomerAccountMenu() {
       {user ? <>
         <strong>{displayName}</strong>
         {user.email && <small>{user.email}</small>}
-        <button type="button" onClick={() => void enableNotifications()} disabled={notificationPermission === "granted" || notificationPermission === "unsupported"}>
+        <button type="button" onClick={() => void enableNotifications()} disabled={notificationPermission === "unsupported"}>
           {notificationPermission === "granted" ? "✓ Notifications enabled" : "Enable notifications"}
         </button>
         <button type="button" onClick={requestLocation} disabled={busy}>{busy ? "Getting location…" : "Get directions from my location"}</button>
@@ -127,7 +195,7 @@ export default function CustomerAccountMenu() {
         <strong>Your City Sports account</strong>
         <small>Google se sign in karke account setup karein.</small>
         <button type="button" onClick={() => void signInWithGoogle()} disabled={busy}>{busy ? "Opening Google…" : "Continue with Google"}</button>
-        <button type="button" onClick={() => void enableNotifications()} disabled={notificationPermission === "granted" || notificationPermission === "unsupported"}>
+        <button type="button" onClick={() => void enableNotifications()} disabled={notificationPermission === "unsupported"}>
           {notificationPermission === "granted" ? "✓ Notifications enabled" : "Enable notifications"}
         </button>
         <button type="button" onClick={requestLocation} disabled={busy}>{busy ? "Getting location…" : "Get directions from my location"}</button>

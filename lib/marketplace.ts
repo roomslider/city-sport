@@ -1,4 +1,68 @@
-export type Store = { id: string; name: string; slug: string; gst_enabled: boolean; gst_rate: number; online_enabled: boolean };
+export type HomeSection = "sports" | "nutrition";
+export type HomeFacetType = "brand" | "category";
+export type HomeSettings = {
+  hero: { eyebrow: string; title: string; description: string; images: string[] };
+  facetOrder: Record<HomeFacetType, Record<HomeSection, string[]>>;
+};
+export const DEFAULT_HOME_SETTINGS: HomeSettings = {
+  hero: {
+    eyebrow: "Premium sports gear · Online store",
+    title: "GEAR UP.\nGAME ON.",
+    description: "Cricket, football, badminton, gym equipment aur sportswear — apna game upgrade karne ke liye sab ek jagah.",
+    images: [],
+  },
+  facetOrder: {
+    brand: { sports: [], nutrition: [] },
+    category: { sports: [], nutrition: [] },
+  },
+};
+
+function objectValue(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function stringValue(value: unknown, fallback: string, maxLength: number) {
+  return typeof value === "string" ? value.trim().slice(0, maxLength) : fallback;
+}
+
+function facetOrderValue(value: unknown): string[] {
+  return Array.isArray(value)
+    ? [...new Set(value.filter((item): item is string => typeof item === "string" && item.length <= 120))].slice(0, 100)
+    : [];
+}
+
+export function normalizeHomeSettings(value: unknown): HomeSettings {
+  const settings = objectValue(value);
+  const hero = objectValue(settings.hero);
+  const facetOrder = objectValue(settings.facetOrder);
+  const brands = objectValue(facetOrder.brand);
+  const categories = objectValue(facetOrder.category);
+  const images = Array.isArray(hero.images)
+    ? hero.images.filter((image): image is string => typeof image === "string" && image.startsWith("https://res.cloudinary.com/")).slice(0, 8)
+    : [];
+  return {
+    hero: {
+      eyebrow: stringValue(hero.eyebrow, DEFAULT_HOME_SETTINGS.hero.eyebrow, 100) || DEFAULT_HOME_SETTINGS.hero.eyebrow,
+      title: stringValue(hero.title, DEFAULT_HOME_SETTINGS.hero.title, 120) || DEFAULT_HOME_SETTINGS.hero.title,
+      description: stringValue(hero.description, DEFAULT_HOME_SETTINGS.hero.description, 400) || DEFAULT_HOME_SETTINGS.hero.description,
+      images,
+    },
+    facetOrder: {
+      brand: { sports: facetOrderValue(brands.sports), nutrition: facetOrderValue(brands.nutrition) },
+      category: { sports: facetOrderValue(categories.sports), nutrition: facetOrderValue(categories.nutrition) },
+    },
+  };
+}
+
+export type Store = {
+  id: string;
+  name: string;
+  slug: string;
+  gst_enabled: boolean;
+  gst_rate: number;
+  online_enabled: boolean;
+  home_settings?: HomeSettings | Record<string, unknown> | null;
+};
 export type Product = {
   id: string;
   product_id?: string;
@@ -11,6 +75,7 @@ export type Product = {
   size: string;
   color: string;
   selling_price: number;
+  mrp?: number | null;
   stock: number;
   image_path: string | null;
   image_gallery: string[];
@@ -21,6 +86,10 @@ export type Product = {
   active: boolean;
   rating_average?: number;
   rating_count?: number;
+  sku?: string | null;
+  purchase_price?: number;
+  low_stock_at?: number;
+  created_at?: string;
 };
 type MarketplaceCatalog = { store: Store; products: Product[] };
 

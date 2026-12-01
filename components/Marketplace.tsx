@@ -2,16 +2,32 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import dynamic from "next/dynamic";
+import Image from "next/image";
 import Link from "next/link";
-import { isCloudinaryImageUrl, optimizedProductImageSrcSet, optimizedProductImageUrl } from "@/lib/product-image";
+import { isCloudinaryImageUrl, optimizedProductImageUrl } from "@/lib/product-image";
 import { useCommerce } from "@/components/CommerceProvider";
-import { invalidateMarketplaceCatalog, loadMarketplaceCatalog, money, type Product, type Store } from "@/lib/marketplace";
+import CartQuantityControl from "@/components/CartQuantityControl";
+import ProductPrice from "@/components/ProductPrice";
+import InstallAppButton from "@/components/InstallAppButton";
+import {
+  DEFAULT_HOME_SETTINGS,
+  invalidateMarketplaceCatalog,
+  loadMarketplaceCatalog,
+  normalizeHomeSettings,
+  type HomeFacetType,
+  type HomeSection,
+  type HomeSettings,
+  type Product,
+  type Store,
+} from "@/lib/marketplace";
 import { productHref } from "@/lib/product-slug";
+import { catalogFacetLabels, facetKey, facetSlug } from "@/lib/catalog-facets";
 import { supabase } from "@/lib/supabase";
 import CustomerAccountMenu from "@/components/CustomerAccountMenu";
 
 const AdminProductControls = dynamic(() => import("@/components/AdminProductControls"), { ssr: false });
 const AdminSortableGrid = dynamic(() => import("@/components/AdminSortableGrid"), { ssr: false });
+const HomePageEditor = dynamic(() => import("@/components/HomePageEditor"), { ssr: false });
 const StoreMap = dynamic(() => import("@/components/StoreMap"), {
   ssr: false,
   loading: () => <div className="cs-skeleton-block cs-leaflet-map" role="status" aria-label="Loading store map" />,
@@ -32,13 +48,38 @@ function ProductGallery({ product, variants, priority }: { product: Product; var
   const selectedImage = images[Math.min(selected, Math.max(images.length - 1, 0))];
   const [loadedImage, setLoadedImage] = useState("");
   const imageLoaded = loadedImage === selectedImage;
+  const [touchStart, setTouchStart] = useState<number | null>(null);
+  const endSwipe = (touchEnd: number) => {
+    if (touchStart === null) return;
+    const distance = touchEnd - touchStart;
+    if (images.length > 1 && Math.abs(distance) > 48) {
+      setSelected((current) => (current + (distance > 0 ? -1 : 1) + images.length) % images.length);
+    }
+    setTouchStart(null);
+  };
 
   if (!selectedImage) return <div className="product-gallery">
     <div className="product-placeholder cs-branded-placeholder"><span>🏆</span><b>CITY <em>SPORTS</em></b></div>
   </div>;
-  return <div className="product-gallery">
+  return <div className="product-gallery"
+    onTouchStart={(event) => setTouchStart(event.touches[0]?.clientX ?? null)}
+    onTouchEnd={(event) => endSwipe(event.changedTouches[0]?.clientX ?? 0)}>
     {!imageLoaded && <div className="cs-product-image-placeholder" aria-hidden="true"><span>🏆</span><b>CITY <em>SPORTS</em></b></div>}
-    <img className="product-image" src={optimizedProductImageUrl(selectedImage, 400)} srcSet={optimizedProductImageSrcSet(selectedImage, [320, 400, 640, 960])} alt={product.name} loading={priority ? "eager" : "lazy"} decoding="async" fetchPriority={priority ? "high" : "auto"} width="400" height="400" sizes="(max-width: 600px) 50vw, (max-width: 1000px) 33vw, 25vw" style={{ opacity: imageLoaded ? 1 : 0 }} onLoad={() => setLoadedImage(selectedImage)} />
+    <Image
+      className="product-image"
+      src={selectedImage}
+      loader={({ src, width }) => optimizedProductImageUrl(src, width)}
+      unoptimized={!isCloudinaryImageUrl(selectedImage)}
+      alt={product.name}
+      loading={priority ? "eager" : "lazy"}
+      priority={priority}
+      decoding="async"
+      width={400}
+      height={400}
+      sizes="(max-width: 600px) 50vw, (max-width: 1000px) 33vw, 25vw"
+      style={{ opacity: imageLoaded ? 1 : 0 }}
+      onLoad={() => setLoadedImage(selectedImage)}
+    />
     {images.length > 1 && <div className="product-thumbnails" aria-label={`${product.name} photos`}>
       {images.slice(0, 8).map((image, index) => <button
         key={image}
@@ -47,7 +88,15 @@ function ProductGallery({ product, variants, priority }: { product: Product; var
         aria-label={`Show photo ${index + 1} of ${product.name}`}
         aria-pressed={index === selected}
         onClick={() => setSelected(index)}
-      ><img src={optimizedProductImageUrl(image, 160)} alt="" loading="lazy" decoding="async" /></button>)}
+      ><Image
+        src={image}
+        loader={({ src, width }) => optimizedProductImageUrl(src, width)}
+        alt=""
+        loading="lazy"
+        width={160}
+        height={160}
+        sizes="36px"
+      /></button>)}
     </div>}
   </div>;
 }
@@ -76,27 +125,81 @@ function ProductSkeleton() {
   </article>;
 }
 
-const nutritionProductCategories = ["Whey Protein", "Plant Protein", "Creatine", "Pre-Workout", "BCAA/EAA", "Mass Gainer", "Vitamins", "Omega-3", "Herbal"];
-const sportsProductCategories = ["Cricket", "Football", "Badminton", "Tennis", "Gym & Fitness", "Sports Equipment", "Balls", "Bats", "Sportswear & Clothing", "Footwear", "Accessories"];
+const categoryIcons: Record<string, string> = {
+  all: "🛍️",
+  "bcaa / eaa": "🧪",
+  basketball: "🏀",
+  badminton: "🏸",
+  creatine: "💪",
+  cricket: "🏏",
+  "cricket ball": "🔴",
+  "cricket bat": "🏏",
+  "cricket shoes": "👟",
+  football: "⚽",
+  "gym & fitness": "🏋️",
+  "mass gainer": "🥤",
+  "omega-3": "💊",
+  "plant protein": "🌱",
+  "pre-workout": "⚡",
+  tennis: "🎾",
+  vitamins: "💊",
+  "whey protein": "🥛",
+  herbal: "🌿",
+  "sports equipment": "🏟️",
+  "sportswear & clothing": "👕",
+  footwear: "👟",
+  accessories: "🎒",
+  balls: "⚽",
+  bats: "🏏",
+};
 
-function ProductCard({ variants, add, wishlist, toggleWishlist, priority, editMode, shopId, onPatch, onDelete }: {
+function categoryIcon(category: string) {
+  return categoryIcons[category.trim().toLowerCase()] || "🛍️";
+}
+
+function sortFacetsByProductOrder(
+  facets: ReturnType<typeof catalogFacetLabels>,
+  products: Product[],
+  facet: "brand" | "category",
+) {
+  const firstProductOrder = new Map<string, number>();
+  for (const product of products) {
+    const key = facetKey(product[facet] || "");
+    if (!key) continue;
+    const current = firstProductOrder.get(key);
+    if (current === undefined || product.sort_order < current) firstProductOrder.set(key, product.sort_order);
+  }
+  return [...facets].sort((a, b) =>
+    (firstProductOrder.get(a.key) ?? Number.MAX_SAFE_INTEGER)
+    - (firstProductOrder.get(b.key) ?? Number.MAX_SAFE_INTEGER)
+    || a.label.localeCompare(b.label),
+  );
+}
+
+function ProductCard({ variants, catalog, brands, categories, wishlist, toggleWishlist, priority, editMode, shopId, onPatch, onDelete }: {
   variants: Product[];
-  add: (product: Product) => void;
+  catalog: Product[];
+  brands: ReturnType<typeof catalogFacetLabels>;
+  categories: ReturnType<typeof catalogFacetLabels>;
   wishlist: string[];
   toggleWishlist: (productId: string) => void;
   priority: boolean;
   editMode: boolean;
   shopId: string;
-  onPatch: (productId: string, patch: Partial<Product>) => Promise<void>;
+  onPatch: (productId: string, patch: Partial<Product>, persisted?: boolean, sharedColor?: boolean) => Promise<void>;
   onDelete: (productId: string) => Promise<void>;
 }) {
   const [selectedId, setSelectedId] = useState(variants[0].id);
   const selected = variants.find((product) => product.id === selectedId) || variants[0];
   const wishlisted = wishlist.includes(selected.id);
-  const [heartSpark, setHeartSpark] = useState<{ productId: string; key: number } | null>(null);
-  const heartSparkKey = heartSpark?.productId === selected.id ? heartSpark.key : 0;
+  const [sparkKey, setSparkKey] = useState(0);
   const colors = [...new Set(variants.map((product) => product.color.trim()).filter(Boolean))].sort();
   const prices = [...new Set(variants.map((product) => Number(product.selling_price)))];
+  const lowestPriceVariant = variants.reduce((lowest, product) =>
+    Number(product.selling_price) < Number(lowest.selling_price) ? product : lowest, variants[0]);
+  const displayPrice = prices.length > 1 ? lowestPriceVariant : selected;
+  const displayBrand = brands.find((item) => item.key === facetKey(selected.brand))?.label || selected.brand;
+  const displayCategory = categories.find((item) => item.key === facetKey(selected.category))?.label || selected.category;
 
   const selectColor = (color: string) => {
     const sameColor = variants.filter((product) => product.color.trim() === color);
@@ -106,67 +209,98 @@ function ProductCard({ variants, add, wishlist, toggleWishlist, priority, editMo
   };
 
   return <article className="cs-product-card">
-    <Link className="cs-product-card-link" href={productHref(selected)} aria-label={`View ${selected.name} details`} />
+    <Link className="cs-product-card-link" href={productHref(selected, catalog)} aria-label={`View ${selected.name} details`} />
     <ProductGallery key={selected.color || selected.id} product={selected} variants={variants} priority={priority} />
     <button className={`cs-product-wishlist${wishlisted ? " active" : ""}`} type="button" aria-label={wishlisted ? `Remove ${selected.name} from wishlist` : `Add ${selected.name} to wishlist`} aria-pressed={wishlisted} onClick={(event) => {
       event.stopPropagation();
       toggleWishlist(selected.id);
-      setHeartSpark(wishlisted ? null : (current) => ({ productId: selected.id, key: (current?.key || 0) + 1 }));
+      if (!wishlisted) setSparkKey((key) => key + 1);
     }}>
-      <span key={heartSparkKey} className={`cs-heart-icon${heartSparkKey ? " cs-heart-sparking" : ""}`}>{wishlisted ? "♥" : "♡"}</span>
-      {heartSparkKey > 0 && <span key={`spark-${heartSparkKey}`} className="cs-heart-spark" aria-hidden="true">✦</span>}
+      <span className="cs-heart-icon">{wishlisted ? "♥" : "♡"}</span>
+      {sparkKey > 0 && <span key={sparkKey} className="cs-heart-spark" aria-hidden="true">✦</span>}
     </button>
     <div className="cs-product-info">
-      <span className="cs-category-tag">{selected.category || "Sports"}</span>
+      <span className="cs-category-tag">{displayCategory || "Sports"}</span>
       <h3>{selected.name}</h3>
-      <p className="cs-product-brand">{[selected.brand, selected.variant].filter(Boolean).join(" · ") || "City Sports collection"}</p>
-      <div className="cs-product-color-dots" aria-label="Available colours">
+      <p className="cs-product-brand">{[displayBrand, selected.variant].filter(Boolean).join(" · ") || "City Sports collection"}</p>
+      {selected.description.trim() && <p className="cs-card-description">{selected.description.trim()}</p>}
+      {colors.length > 0 && <div className="cs-product-color-dots" aria-label="Available colours">
         {colors.slice(0, 4).map((color) => <button key={color} type="button" className={selected.color.trim() === color ? "active" : ""} title={color} aria-label={`Show ${color}`} aria-pressed={selected.color.trim() === color} style={{ backgroundColor: color.toLowerCase() }} onClick={(event) => { event.stopPropagation(); selectColor(color); }} />)}
         {colors.length > 4 && <span>+{colors.length - 4}</span>}
-      </div>
+      </div>}
+        {editMode && variants.length > 1 && <label className="cs-admin-variant-select">Edit variant
+          <select value={selected.id} onChange={(event) => setSelectedId(event.target.value)}>
+            {variants.map((variant) => <option key={variant.id} value={variant.id}>{[variant.size, variant.color, variant.variant].filter(Boolean).join(" / ") || "Default variant"}</option>)}
+          </select>
+        </label>}
       <div className="cs-product-bottom">
-        <div><strong>{prices.length > 1 ? `From ${money(Math.min(...prices))}` : money(Number(selected.selling_price))}</strong>
+        <div><ProductPrice price={Number(displayPrice.selling_price)} mrp={displayPrice.mrp} from={prices.length > 1} />
           <RatingSummary average={Number(selected.rating_average || 0)} count={Number(selected.rating_count || 0)} />
           {selected.stock > 0 ? <small>{selected.stock} available</small> : <small className="cs-out-stock">Out of stock</small>}
         </div>
-        <button className="cs-add" type="button" disabled={selected.stock < 1} onClick={(event) => { event.stopPropagation(); add(selected); }}>
-          {selected.stock > 0 ? "+ Add" : "Sold out"}
-        </button>
+        <CartQuantityControl productId={selected.id} productName={selected.name} stock={selected.stock} addLabel="+ Add" />
       </div>
       {editMode && <AdminProductControls product={selected} shopId={shopId}
-        onPatch={(product, patch) => onPatch(product.id, patch)}
+        onPatch={(product, patch, persisted, sharedColor) => onPatch(product.id, patch, persisted, sharedColor)}
         onDelete={(product) => onDelete(product.id)} />}
     </div>
   </article>;
 }
 
-export default function Marketplace({ section = null }: { section?: "sports" | "nutrition" | null }) {
-  const [store, setStore] = useState<Store | null>(null);
-  const [products, setProducts] = useState<Product[]>([]);
-  const { cart, wishlist, addToCart, storageError, toggleWishlist } = useCommerce();
+export default function Marketplace({
+  section = null,
+  mode = "catalog",
+  initialBrand,
+  initialCategory,
+  initialStore,
+  initialProducts,
+}: {
+  section?: "sports" | "nutrition" | null;
+  mode?: "home" | "catalog";
+  initialBrand?: string;
+  initialCategory?: string;
+  initialStore?: Store;
+  initialProducts?: Product[];
+}) {
+  const [store, setStore] = useState<Store | null>(initialStore || null);
+  const [homeSettings, setHomeSettings] = useState<HomeSettings>(() => normalizeHomeSettings(initialStore?.home_settings || DEFAULT_HOME_SETTINGS));
+  const [products, setProducts] = useState<Product[]>(initialProducts || []);
+  const { cart, wishlist, storageError, toggleWishlist } = useCommerce();
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All");
-  const [brand, setBrand] = useState("All");
+  const [category, setCategory] = useState(initialCategory || "All");
+  const [brand, setBrand] = useState(initialBrand || "All");
   const [size, setSize] = useState("All");
+  const [sort, setSort] = useState<"default" | "price-low" | "price-high" | "newest" | "featured">("default");
+  const [urlReady, setUrlReady] = useState(false);
   const [page, setPage] = useState(1);
   const [retryKey, setRetryKey] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialProducts);
   const [quoteIndex, setQuoteIndex] = useState(0);
   const [editMode, setEditMode] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const [toast, setToast] = useState("");
   const [showAddProduct, setShowAddProduct] = useState(false);
+  const [heroImageIndex, setHeroImageIndex] = useState(0);
+  const [savingHomeSettings, setSavingHomeSettings] = useState(false);
   const [newProduct, setNewProduct] = useState({
     name: "",
     brand: "",
     section: (section || "sports") as "sports" | "nutrition",
     category: "",
     selling_price: "",
+    mrp: "",
     stock: "",
   });
 
   useEffect(() => {
+    if (initialProducts && retryKey === 0) {
+      setStore(initialStore || null);
+      setHomeSettings(normalizeHomeSettings(initialStore?.home_settings));
+      setProducts(initialProducts);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
 
     async function load() {
@@ -176,6 +310,7 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
         const catalog = await loadMarketplaceCatalog({ refresh: retryKey > 0, cardsOnly: true });
         if (cancelled) return;
         setStore(catalog.store);
+        setHomeSettings(normalizeHomeSettings(catalog.store.home_settings));
         setProducts(catalog.products);
         setLoading(false);
       } catch (loadError) {
@@ -187,7 +322,7 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
 
     void load();
     return () => { cancelled = true; };
-  }, [retryKey]);
+  }, [retryKey, initialProducts, initialStore]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setQuoteIndex((index) => (index + 1) % 6), 4200);
@@ -201,16 +336,30 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
       return;
     }
     let cancelled = false;
-    const checkOwner = async (userId?: string) => {
-      if (!userId) {
-        setIsOwner(false);
+    const checkOwner = async (session: { access_token: string; user: { id: string } } | null) => {
+      setIsOwner(false);
+      if (!session) {
         return;
       }
-      const { data: membership } = await client
-        .from("memberships").select("role").eq("shop_id", store.id).eq("user_id", userId).eq("role", "owner").maybeSingle();
+      let ownerResponse: Response;
+      try {
+        ownerResponse = await fetch(`/api/admin/owner-check?shopId=${encodeURIComponent(store.id)}`, {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store",
+        });
+      } catch {
+        if (!cancelled) setToast("Owner access could not be verified. Reload and retry.");
+        return;
+      }
       if (cancelled) return;
-      setIsOwner(!!membership);
-      if (!membership) return;
+      if (!ownerResponse.ok) {
+        setIsOwner(false);
+        if (ownerResponse.status !== 401 && ownerResponse.status !== 403) {
+          setToast("Owner access could not be verified.");
+        }
+        return;
+      }
+      setIsOwner(true);
       const { data: ownerProducts, error: ownerProductsError } = await client.rpc("list_shop_products_with_variants", { p_shop_id: store.id });
       if (cancelled) return;
       if (ownerProductsError) {
@@ -224,9 +373,9 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
         return [...byId.values()];
       });
     };
-    void client.auth.getSession().then(({ data }) => checkOwner(data.session?.user.id));
+    void client.auth.getSession().then(({ data }) => checkOwner(data.session));
     const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
-      void checkOwner(session?.user.id);
+      void checkOwner(session);
     });
     return () => {
       cancelled = true;
@@ -234,13 +383,20 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
     };
   }, [store?.id]);
 
+  useEffect(() => {
+    if (!isOwner) {
+      setEditMode(false);
+      setShowAddProduct(false);
+    }
+  }, [isOwner]);
+
   const sectionProducts = useMemo(
     () => (section ? products.filter((product) => product.section === section) : products)
       .filter((product) => product.active || (isOwner && editMode)),
     [products, section, isOwner, editMode],
   );
-  const categories = useMemo(() => [...new Set(sectionProducts.map((p) => p.category.trim() || "Other"))].sort(), [sectionProducts]);
-  const brands = useMemo(() => [...new Set(sectionProducts.map((product) => product.brand.trim()).filter(Boolean))].sort(), [sectionProducts]);
+  const categories = useMemo(() => catalogFacetLabels(sectionProducts, "category"), [sectionProducts]);
+  const brands = useMemo(() => catalogFacetLabels(sectionProducts, "brand"), [sectionProducts]);
   const sizes = useMemo(() => [...new Set(sectionProducts.map((product) => product.size.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), [sectionProducts]);
   const families = useMemo(() => {
     const grouped = new Map<string, Product[]>();
@@ -248,18 +404,143 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
       const key = product.product_id || [product.name, product.brand, product.category, product.variant].map((value) => value.trim().toLowerCase()).join("\u001f");
       grouped.set(key, [...(grouped.get(key) || []), product]);
     }
-    return [...grouped.values()].map((variants) => variants.sort((a, b) => a.size.localeCompare(b.size) || a.color.localeCompare(b.color)));
+    return [...grouped.values()]
+      .map((variants) => variants.sort((a, b) => a.size.localeCompare(b.size) || a.color.localeCompare(b.color)))
+      .sort((a, b) => Math.min(...a.map((item) => item.sort_order)) - Math.min(...b.map((item) => item.sort_order)));
   }, [sectionProducts]);
-  const shown = useMemo(() => families.filter((variants) =>
-    (category === "All" || (variants[0].category.trim() || "Other") === category) &&
-    (brand === "All" || variants.some((product) => product.brand.trim() === brand)) &&
+  const shown = useMemo(() => {
+    const matched = families.filter((variants) =>
+    (category === "All" || variants.some((product) => facetKey(product.category) === facetKey(category))) &&
+    (brand === "All" || variants.some((product) => facetKey(product.brand) === facetKey(brand))) &&
     (size === "All" || variants.some((product) => product.size.trim() === size)) &&
-    variants.some((p) => `${p.name} ${p.description || ""} ${p.brand} ${p.category} ${p.variant} ${p.size} ${p.color}`.toLowerCase().includes(search.toLowerCase()))
-  ), [families, category, brand, size, search]);
-  const pageSize = 24;
-  const pageCount = Math.max(1, Math.ceil(shown.length / pageSize));
-  const visible = shown.slice((page - 1) * pageSize, page * pageSize);
-  useEffect(() => { setPage(1); }, [category, brand, size, search, section]);
+    variants.some((p) => `${p.name} ${p.description || ""} ${p.brand} ${p.category} ${p.variant} ${p.size} ${p.color}`.toLowerCase().includes(search.trim().toLowerCase()))
+    );
+    return matched.sort((a, b) => {
+      const aOrder = Math.min(...a.map((product) => product.sort_order));
+      const bOrder = Math.min(...b.map((product) => product.sort_order));
+      if (sort === "price-low") return Math.min(...a.map((product) => product.selling_price)) - Math.min(...b.map((product) => product.selling_price));
+      if (sort === "price-high") return Math.max(...b.map((product) => product.selling_price)) - Math.max(...a.map((product) => product.selling_price));
+      if (sort === "newest") {
+        const newestA = Math.max(...a.map((product) => Date.parse(product.created_at || "") || 0));
+        const newestB = Math.max(...b.map((product) => Date.parse(product.created_at || "") || 0));
+        return newestB - newestA || aOrder - bOrder;
+      }
+      if (sort === "featured") return Number(b.some((product) => product.featured)) - Number(a.some((product) => product.featured)) || aOrder - bOrder;
+      return aOrder - bOrder;
+    });
+  }, [families, category, brand, size, search, sort]);
+  const visible = shown.slice(0, page * 24);
+  const hasMore = shown.length > visible.length;
+  const brandSections = useMemo(() => {
+    const grouped = new Map<string, Product[][]>();
+    for (const variants of visible) {
+      const rawBrand = variants.find((product) => product.brand.trim())?.brand || "Other products";
+      const label = brands.find((item) => facetKey(item.label) === facetKey(rawBrand))?.label || rawBrand;
+      grouped.set(label, [...(grouped.get(label) || []), variants]);
+    }
+    return [...grouped.entries()];
+  }, [visible, brands]);
+  const activeFamilies = useMemo(() => {
+    const grouped = new Map<string, Product[]>();
+    for (const product of products.filter((item) => item.active)) {
+      const key = product.product_id || product.id;
+      grouped.set(key, [...(grouped.get(key) || []), product]);
+    }
+    return [...grouped.values()];
+  }, [products]);
+  const homeBrands = useMemo(() => {
+    const active = products.filter((product) => product.active);
+    return sortFacetsByProductOrder(catalogFacetLabels(active, "brand"), active, "brand");
+  }, [products]);
+  const homeCategories = useMemo(() => {
+    const active = products.filter((product) => product.active);
+    return sortFacetsByProductOrder(catalogFacetLabels(active, "category"), active, "category");
+  }, [products]);
+  const homeBrandSections = useMemo(() => ([
+    { section: "sports", label: "Sports" },
+    { section: "nutrition", label: "Nutrition" },
+  ] as const).map(({ section, label }) => {
+    const families = activeFamilies
+      .map((variants) => variants.filter((product) => product.section === section))
+      .filter((variants) => variants.length > 0);
+    const sectionProducts = families.flat();
+    const facets = sortFacetsByProductOrder(catalogFacetLabels(sectionProducts, "brand"), sectionProducts, "brand");
+    const savedOrder = new Map(homeSettings.facetOrder.brand[section].map((key, index) => [key, index]));
+    const orderedFacets = [...facets].sort((left, right) =>
+      (savedOrder.get(left.key) ?? Number.MAX_SAFE_INTEGER) - (savedOrder.get(right.key) ?? Number.MAX_SAFE_INTEGER));
+    const groups = orderedFacets.map((facet) => ({
+      facet,
+      families: families
+        .filter((variants) => variants.some((product) => facetKey(product.brand) === facet.key))
+        .sort((left, right) => Math.min(...left.map((product) => product.sort_order)) - Math.min(...right.map((product) => product.sort_order)))
+        .slice(0, 4),
+    })).filter((group) => group.families.length > 0);
+    return { section, label, groups };
+  }), [activeFamilies, homeSettings.facetOrder.brand]);
+  const homeCategorySections = useMemo(() => ([
+    { section: "sports", label: "Sports" },
+    { section: "nutrition", label: "Nutrition" },
+  ] as const).map(({ section, label }) => {
+    const families = activeFamilies
+      .map((variants) => variants.filter((product) => product.section === section))
+      .filter((variants) => variants.length > 0);
+    const sectionProducts = families.flat();
+    const facets = sortFacetsByProductOrder(catalogFacetLabels(sectionProducts, "category"), sectionProducts, "category");
+    const savedOrder = new Map(homeSettings.facetOrder.category[section].map((key, index) => [key, index]));
+    const orderedFacets = [...facets].sort((left, right) =>
+      (savedOrder.get(left.key) ?? Number.MAX_SAFE_INTEGER) - (savedOrder.get(right.key) ?? Number.MAX_SAFE_INTEGER));
+    const groups = orderedFacets.map((facet) => ({
+      facet,
+      families: families
+        .filter((variants) => variants.some((product) => facetKey(product.category) === facet.key))
+        .sort((left, right) => Math.min(...left.map((product) => product.sort_order)) - Math.min(...right.map((product) => product.sort_order)))
+        .slice(0, 4),
+    })).filter((group) => group.families.length > 0);
+    return { section, label, groups };
+  }), [activeFamilies, homeSettings.facetOrder.category]);
+  const featuredFamilies = useMemo(
+    () => activeFamilies
+      .filter((variants) => variants.some((product) => product.featured))
+      .sort((a, b) => Math.min(...a.map((item) => item.sort_order)) - Math.min(...b.map((item) => item.sort_order)))
+      .slice(0, 6),
+    [activeFamilies],
+  );
+  const homeDiscovery = mode === "home";
+  const adminEditMode = isOwner && editMode;
+  useEffect(() => {
+    setHeroImageIndex((index) => Math.min(index, Math.max(homeSettings.hero.images.length - 1, 0)));
+  }, [homeSettings.hero.images.length]);
+
+  useEffect(() => {
+    if (loading || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const requestedBrand = params.get("brand") || initialBrand || "";
+    const requestedCategory = params.get("category") || initialCategory || "";
+    const matchingBrand = brands.find((item) => facetKey(item.label) === facetKey(requestedBrand));
+    const matchingCategory = categories.find((item) => facetKey(item.label) === facetKey(requestedCategory));
+    setBrand(matchingBrand?.label || "All");
+    setCategory(matchingCategory?.label || "All");
+    const requestedSort = params.get("sort");
+    if (requestedSort === "price-low" || requestedSort === "price-high" || requestedSort === "newest" || requestedSort === "featured") {
+      setSort(requestedSort);
+    }
+    setSearch(params.get("q") || "");
+    setUrlReady(true);
+  }, [loading, brands, categories, initialBrand, initialCategory]);
+
+  useEffect(() => {
+    if (!urlReady || typeof window === "undefined" || homeDiscovery) return;
+    const url = new URL(window.location.href);
+    if (brand === "All") url.searchParams.delete("brand");
+    else url.searchParams.set("brand", brand);
+    if (category === "All") url.searchParams.delete("category");
+    else url.searchParams.set("category", category);
+    if (sort === "default") url.searchParams.delete("sort");
+    else url.searchParams.set("sort", sort);
+    if (search.trim()) url.searchParams.set("q", search.trim());
+    else url.searchParams.delete("q");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [urlReady, homeDiscovery, brand, category, sort, search]);
   const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const quotes = [
     "AAJ KA PASINA, KAL KI JEET.",
@@ -270,8 +551,6 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
     "GEAR UP. GAME ON.",
   ];
 
-  const add = (product: Product) => addToCart(product.id, product.stock);
-
   const ownerHeaders = async () => {
     if (!supabase) throw new Error("Supabase configuration is missing.");
     const { data: { session }, error } = await supabase.auth.getSession();
@@ -279,16 +558,81 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
     return { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" };
   };
 
-  const patchProduct = async (productId: string, patch: Partial<Product>) => {
+  const persistHomeSettings = async (settings: HomeSettings) => {
+    if (!store) throw new Error("Store is not loaded.");
+    const previous = homeSettings;
+    setHomeSettings(settings);
+    setStore((current) => current ? { ...current, home_settings: settings } : current);
+    setSavingHomeSettings(true);
+    try {
+      const response = await fetch("/api/admin/home-settings", {
+        method: "PATCH",
+        headers: await ownerHeaders(),
+        body: JSON.stringify({ shopId: store.id, settings }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        const message = result && typeof result === "object" && "error" in result && typeof result.error === "string"
+          ? result.error : "Homepage settings could not be saved.";
+        throw new Error(message);
+      }
+      const saved = normalizeHomeSettings(result && typeof result === "object" && "settings" in result ? result.settings : settings);
+      setHomeSettings(saved);
+      setStore((current) => current ? { ...current, home_settings: saved } : current);
+      invalidateMarketplaceCatalog();
+    } catch (saveError) {
+      setHomeSettings(previous);
+      setStore((current) => current ? { ...current, home_settings: previous } : current);
+      throw saveError instanceof Error ? saveError : new Error("Homepage settings could not be saved.");
+    } finally {
+      setSavingHomeSettings(false);
+    }
+  };
+
+  const moveHomeFacet = async (type: HomeFacetType, facetSection: HomeSection, facetKeyValue: string, direction: -1 | 1) => {
+    if (savingHomeSettings) return;
+    const groups = type === "brand"
+      ? homeBrandSections.find((item) => item.section === facetSection)?.groups || []
+      : homeCategorySections.find((item) => item.section === facetSection)?.groups || [];
+    const order = groups.map((group) => group.facet.key);
+    const from = order.indexOf(facetKeyValue);
+    const to = from + direction;
+    if (from < 0 || to < 0 || to >= order.length) return;
+    [order[from], order[to]] = [order[to], order[from]];
+    const next: HomeSettings = {
+      ...homeSettings,
+      facetOrder: {
+        ...homeSettings.facetOrder,
+        [type]: { ...homeSettings.facetOrder[type], [facetSection]: order },
+      },
+    };
+    try {
+      await persistHomeSettings(next);
+      setToast("Homepage section order saved.");
+    } catch (saveError) {
+      setToast(saveError instanceof Error ? saveError.message : "Homepage section order could not be saved.");
+    }
+  };
+
+  const patchProduct = async (productId: string, patch: Partial<Product>, persisted = false, sharedColor = false) => {
     if (!store) throw new Error("Store is not loaded.");
     const previous = products;
     const target = products.find((product) => product.id === productId);
     const parentId = target?.product_id || productId;
-    const sharedPatch = "name" in patch || "category" in patch || "section" in patch || "active" in patch;
+    const colorPatch = persisted && sharedColor && "image_gallery" in patch && target;
+    const sharedPatch = "name" in patch || "brand" in patch || "category" in patch || "description" in patch
+      || "section" in patch || "active" in patch || "featured" in patch || "sort_order" in patch;
     setProducts((current) => current.map((product) =>
-      product.id === productId || (sharedPatch && (product.product_id || product.id) === parentId)
+      product.id === productId
+        || (sharedPatch && (product.product_id || product.id) === parentId)
+        || (colorPatch && (product.product_id || product.id) === parentId && product.color === target.color)
         ? { ...product, ...patch }
         : product));
+    if (persisted) {
+      invalidateMarketplaceCatalog();
+      setToast("Saved.");
+      return;
+    }
     try {
       const response = await fetch("/api/admin/products", {
         method: "PATCH",
@@ -302,6 +646,7 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
     } catch (error) {
       setProducts(previous);
       setToast(error instanceof Error ? error.message : "Save failed.");
+      throw error instanceof Error ? error : new Error("Save failed.");
     }
   };
 
@@ -322,6 +667,7 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
     } catch (error) {
       setProducts(previous);
       setToast(error instanceof Error ? error.message : "Delete failed.");
+      throw error instanceof Error ? error : new Error("Delete failed.");
     }
   };
 
@@ -339,6 +685,7 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
           section: newProduct.section,
           category: newProduct.category,
           selling_price: Number(newProduct.selling_price),
+          mrp: newProduct.mrp ? Number(newProduct.mrp) : null,
           stock: Number(newProduct.stock),
         }),
       });
@@ -354,6 +701,7 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
         section: section || "sports",
         category: "",
         selling_price: "",
+        mrp: "",
         stock: "",
       });
     } catch (error) {
@@ -361,10 +709,16 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
     }
   };
 
-  const reorder = async (reorderedIds: string[]) => {
+  const reorder = async (reorderedIds: string[], brandFilter?: string) => {
     if (!store || !section) return;
     const previous = products;
-    const rank = new Map(reorderedIds.map((id, index) => [id, index * 10]));
+    const reorderGroup = brandFilter
+      ? brandSections.find(([name]) => facetKey(name) === facetKey(brandFilter))?.[1]
+      : undefined;
+    const startOrder = reorderGroup?.length
+      ? Math.min(...reorderGroup.flatMap((variants) => variants.map((product) => product.sort_order)))
+      : 0;
+    const rank = new Map(reorderedIds.map((id, index) => [id, startOrder + index * 10]));
     setProducts((current) => current.map((product) => {
       const productId = product.product_id || product.id;
       return rank.has(productId) ? { ...product, sort_order: rank.get(productId) || 0 } : product;
@@ -373,7 +727,14 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
       const response = await fetch("/api/admin/products/reorder", {
         method: "PATCH",
         headers: await ownerHeaders(),
-        body: JSON.stringify({ shopId: store.id, section, category: category === "All" ? undefined : category, ids: reorderedIds }),
+        body: JSON.stringify({
+          shopId: store.id,
+          section,
+          category: category === "All" ? undefined : category,
+          brand: brandFilter,
+          startOrder,
+          ids: reorderedIds,
+        }),
       });
       if (!response.ok) throw new Error("Order save failed.");
       invalidateMarketplaceCatalog();
@@ -383,9 +744,19 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
       setToast(error instanceof Error ? error.message : "Order save failed.");
     }
   };
-  const newProductCategories = newProduct.section === "nutrition"
-    ? nutritionProductCategories
-    : [...new Set([...sportsProductCategories, ...products.filter((product) => product.section === "sports").map((product) => product.category.trim()).filter(Boolean)])].sort();
+  const reorderBrandSections = (sectionIndex: number, direction: -1 | 1) => {
+    const targetIndex = sectionIndex + direction;
+    if (targetIndex < 0 || targetIndex >= brandSections.length) return;
+    const reorderedSections = [...brandSections];
+    [reorderedSections[sectionIndex], reorderedSections[targetIndex]] = [reorderedSections[targetIndex], reorderedSections[sectionIndex]];
+    const orderedIds = reorderedSections.flatMap(([, groups]) => groups.map((variants) => variants[0].product_id || variants[0].id));
+    void reorder(orderedIds);
+  };
+  const newProductCategories = catalogFacetLabels(
+    products.filter((product) => product.active && product.section === newProduct.section),
+    "category",
+  );
+  const canReorder = Boolean(adminEditMode && section && !search.trim() && size === "All" && sort === "default" && !hasMore);
 
   return <main className="marketplace city-sports" onPointerMove={(event) => {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -393,7 +764,10 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
     event.currentTarget.style.setProperty("--spot-y", `${event.clientY - bounds.top}px`);
   }}>
     <div className="cs-ambient" aria-hidden="true"><span className="cs-blob cs-blob-one" /><span className="cs-blob cs-blob-two" /><span className="cs-blob cs-blob-three" /></div>
-    {isOwner && <button type="button" className={`cs-edit-toggle${editMode ? " active" : ""}`} onClick={() => setEditMode((current) => !current)}>{editMode ? "✓ Edit Mode" : "Edit Mode"}</button>}
+    {isOwner && editMode && <div className="cs-editing-banner" role="status"><span aria-hidden="true">✎</span> Editing catalog · changes are visible to customers after save</div>}
+    {isOwner && <button type="button" className={`cs-edit-toggle${editMode ? " active" : ""}`} aria-pressed={editMode} onClick={() => setEditMode((current) => !current)}>
+      <span aria-hidden="true">{editMode ? "✓" : "✎"}</span>{editMode ? "Editing" : "Edit mode"}
+    </button>}
     {toast && <button type="button" className="cs-toast" onClick={() => setToast("")}>{toast}</button>}
     <header className="cs-header">
       <div className="cs-nav">
@@ -404,7 +778,8 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
           <a href="#shop">Gear</a><Link href="/cart#wishlist">Wishlist ({wishlist.length})</Link><a href="#location">Location</a><a href="#how">How to order</a><a href="#about">About</a><a href="#faq">FAQ</a><a href="#contact">Contact</a>
         </nav>
         <div className="cs-header-actions">
-          <CustomerAccountMenu />
+          <InstallAppButton />
+          <CustomerAccountMenu shopId={store?.id || ""} />
           <Link className="cs-header-cart" href="/cart" aria-label={`Open cart, ${itemCount} items`}>🛒 <span>{itemCount}</span></Link>
         </div>
       </div>
@@ -412,9 +787,15 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
 
     <section className="cs-hero" id="top">
       <div className="cs-hero-copy">
-        <span className="cs-tag">Premium sports gear · Online store</span>
-        <h1>GEAR <em>UP.</em><br /><span>GAME</span> <em>ON.</em></h1>
-        <p>Cricket, football, badminton, gym equipment aur sportswear — apna game upgrade karne ke liye sab ek jagah.</p>
+        <span className="cs-tag">{homeDiscovery ? homeSettings.hero.eyebrow : "Premium sports gear · Online store"}</span>
+        <h1>{initialBrand ? <>SHOP <em>{initialBrand}</em></> : initialCategory ? <>{initialCategory} <em>GEAR</em></> : homeDiscovery
+          ? homeSettings.hero.title.split("\n").map((line, index) => <span key={`${index}-${line}`}>{index > 0 && <br />}{index === 0 ? <span className="cs-home-hero-title-line">{line}</span> : <em>{line}</em>}</span>)
+          : <>GEAR <em>UP.</em><br /><span>GAME</span> <em>ON.</em></>}</h1>
+        <p>{initialBrand
+          ? `Browse ${initialBrand} products available at City Sports in Indore.`
+          : initialCategory
+            ? `Browse ${initialCategory} products, brands and available variants at City Sports.`
+            : homeDiscovery ? homeSettings.hero.description : "Cricket, football, badminton, gym equipment aur sportswear — apna game upgrade karne ke liye sab ek jagah."}</p>
         <div className="cs-cta-row">
           <a className="cs-cta" href="#shop">Shop now</a>
           {section === null && <>
@@ -422,16 +803,31 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
             <Link className="cs-cta" href="/nutrition">Nutrition</Link>
           </>}
           <a className="cs-cta cs-cta-ghost" href="#how">How to order</a>
-          {section === null && isOwner && editMode && <button type="button" className="cs-cta" onClick={() => setShowAddProduct(true)}>＋ Add product</button>}
+          {section === null && adminEditMode && <button type="button" className="cs-cta" onClick={() => setShowAddProduct(true)}>＋ Add product</button>}
         </div>
       </div>
-      <div className="cs-hero-art" aria-hidden="true">
-        <span className="cs-ring" /><span className="cs-ring cs-ring-two" /><span className="cs-disc">🏏</span>
-        <span className="cs-orb cs-orb-one">⚽</span><span className="cs-orb cs-orb-two">🏸</span><span className="cs-orb cs-orb-three">🏀</span><span className="cs-orb cs-orb-four">🥊</span>
+      <div className={`cs-hero-art${homeDiscovery && homeSettings.hero.images.length ? " has-image" : ""}`} aria-label={homeDiscovery && homeSettings.hero.images.length ? "Featured City Sports images" : undefined}>
+        {homeDiscovery && homeSettings.hero.images.length ? <>
+          <Image className="cs-home-hero-image" src={homeSettings.hero.images[heroImageIndex] || homeSettings.hero.images[0]} loader={({ src, width }) => optimizedProductImageUrl(src, width)} alt="City Sports featured gear" fill sizes="(max-width: 860px) 100vw, 45vw" priority />
+          {homeSettings.hero.images.length > 1 && <div className="cs-home-hero-controls">
+            <button type="button" aria-label="Previous hero image" onClick={() => setHeroImageIndex((index) => (index - 1 + homeSettings.hero.images.length) % homeSettings.hero.images.length)}>‹</button>
+            <span>{heroImageIndex + 1} / {homeSettings.hero.images.length}</span>
+            <button type="button" aria-label="Next hero image" onClick={() => setHeroImageIndex((index) => (index + 1) % homeSettings.hero.images.length)}>›</button>
+          </div>}
+        </> : <>
+          <span className="cs-ring" /><span className="cs-ring cs-ring-two" /><span className="cs-disc">🏏</span>
+          <span className="cs-orb cs-orb-one">⚽</span><span className="cs-orb cs-orb-two">🏸</span><span className="cs-orb cs-orb-three">🏀</span><span className="cs-orb cs-orb-four">🥊</span>
+        </>}
       </div>
     </section>
 
-    {showAddProduct && <div className="cs-modal-backdrop" role="presentation" onMouseDown={(event) => {
+    {homeDiscovery && adminEditMode && store && <HomePageEditor
+      shopId={store.id}
+      settings={homeSettings.hero}
+      onSave={(hero) => persistHomeSettings({ ...homeSettings, hero })}
+    />}
+
+    {showAddProduct && adminEditMode && <div className="cs-modal-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) setShowAddProduct(false);
     }}>
       <form className="cs-add-product-modal" onSubmit={(event) => void createProduct(event)} aria-label="Add product">
@@ -441,11 +837,12 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
         <label>Section<select value={newProduct.section} onChange={(event) => setNewProduct((current) => ({ ...current, section: event.target.value === "nutrition" ? "nutrition" : "sports", category: "" }))}>
           <option value="sports">Sports</option><option value="nutrition">Nutrition</option>
         </select></label>
-        <label>Category<select required value={newProduct.category} onChange={(event) => setNewProduct((current) => ({ ...current, category: event.target.value }))}>
-          <option value="">Select category</option>{newProductCategories.map((item) => <option key={item} value={item}>{item}</option>)}
-        </select></label>
+        <label>Category<input required maxLength={80} list="cs-product-categories" value={newProduct.category} onChange={(event) => setNewProduct((current) => ({ ...current, category: event.target.value }))} />
+          <datalist id="cs-product-categories">{newProductCategories.map((item) => <option key={item.key} value={item.label} />)}</datalist>
+        </label>
         <div className="cs-modal-row">
           <label>Selling price<input required type="number" min="0" step="0.01" value={newProduct.selling_price} onChange={(event) => setNewProduct((current) => ({ ...current, selling_price: event.target.value }))} /></label>
+          <label>MRP / original price (optional)<input type="number" min={newProduct.selling_price || 0} step="0.01" value={newProduct.mrp} onChange={(event) => setNewProduct((current) => ({ ...current, mrp: event.target.value }))} /></label>
           <label>Opening stock<input required type="number" min="0" step="1" value={newProduct.stock} onChange={(event) => setNewProduct((current) => ({ ...current, stock: event.target.value }))} /></label>
         </div>
         <div className="cs-modal-actions"><button type="button" onClick={() => setShowAddProduct(false)}>Cancel</button><button type="submit">Add product</button></div>
@@ -458,40 +855,114 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
     </div></div>
 
     <section className="cs-shop" id="shop">
-      <div className="cs-section-title"><small>— The collection</small><h2>Choose your <span>gear</span></h2></div>
-      <div className="cs-tools">
-        <div className="cs-chips" aria-label="Filter by category">
-          {loading
-            ? Array.from({ length: 5 }, (_, index) => <span className="cs-skeleton-block cs-skeleton-chip" key={index} />)
-            : ["All", ...categories].map((item) => <button key={item} type="button" className={`cs-chip ${category === item ? "active" : ""}`} onClick={() => { setCategory(item); setPage(1); }}>{item === "All" ? "🏆" : "🏅"} {item}</button>)}
-        </div>
-        {!loading && <div className="cs-filter-selects">
-          <select aria-label="Filter by brand" value={brand} onChange={(event) => { setBrand(event.target.value); setPage(1); }}>
-            <option value="All">All brands</option>{brands.map((item) => <option key={item}>{item}</option>)}
-          </select>
-          <select aria-label="Filter by size" value={size} onChange={(event) => { setSize(event.target.value); setPage(1); }}>
-            <option value="All">All sizes</option>{sizes.map((item) => <option key={item}>{item}</option>)}
-          </select>
-          <input className="cs-search" aria-label="Search products" placeholder="🔍 Product search karo..." value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
-        </div>}
-      </div>
+      <div className="cs-section-title"><small>— The collection</small><h2>{homeDiscovery ? <>Shop by <span>brand &amp; category</span></> : <>Choose your <span>gear</span></>}</h2></div>
       {error && <p className="cs-message cs-error" role="alert">{error} <button type="button" onClick={() => setRetryKey((key) => key + 1)}>Retry</button></p>}
       {storageError && <p className="cs-message cs-error" role="alert">{storageError}</p>}
-      {loading ? <div className="cs-product-grid cs-skeleton-grid" role="status" aria-label="Loading products" aria-busy="true">
-        {Array.from({ length: 8 }, (_, index) => <ProductSkeleton key={index} />)}
-      </div> : visible.length ? editMode && section
-        ? <AdminSortableGrid groups={visible} onReorder={(ids) => void reorder(ids)} renderItem={(variants, index) =>
-          <ProductCard variants={variants} add={add} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={(page - 1) * pageSize + index === 0} editMode={editMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />}
-        />
-        : <div className="cs-product-grid">
-          {visible.map((variants, index) => <ProductCard key={variants[0].product_id || variants[0].id} variants={variants} add={add} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={(page - 1) * pageSize + index === 0} editMode={editMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />)}
-        </div>
-        : <div className="cs-empty">{sectionProducts.length ? "😕 Koi product nahi mila." : "No products are currently available."}</div>}
-      {!loading && pageCount > 1 && <div className="cs-pagination" aria-label="Product pages">
-        <button type="button" disabled={page === 1} onClick={() => { setPage((current) => current - 1); document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" }); }}>Previous</button>
-        <span>Page {page} of {pageCount}</span>
-        <button type="button" disabled={page === pageCount} onClick={() => { setPage((current) => current + 1); document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" }); }}>Next</button>
-      </div>}
+      {homeDiscovery ? <>
+        <section className="cs-discovery-section" aria-labelledby="shop-by-brand-heading">
+          <div className="cs-discovery-heading"><h3 id="shop-by-brand-heading">Shop by Brand</h3></div>
+          {loading ? <div className="cs-product-grid cs-skeleton-grid" role="status" aria-label="Loading brands and products" aria-busy="true">
+            {Array.from({ length: 4 }, (_, index) => <ProductSkeleton key={index} />)}
+          </div> : homeBrandSections.map(({ section: homeSection, label, groups }) => (
+            <div className="cs-home-section-group" key={label}>
+              <h4 className="cs-home-section-heading">{label}</h4>
+              {groups.length ? groups.map(({ facet, families }, groupIndex) => (
+                <div className="cs-home-facet-group" key={facet.key}>
+                  <div className="cs-home-facet-group-heading"><h5>{facet.label}</h5><div className="cs-home-facet-actions">
+                    <Link href={`/brand/${encodeURIComponent(facet.slug)}`}>Shop all</Link>
+                    {adminEditMode && <span><button type="button" disabled={savingHomeSettings || groupIndex === 0} aria-label={`Move ${facet.label} brand up`} onClick={() => void moveHomeFacet("brand", homeSection, facet.key, -1)}>↑</button><button type="button" disabled={savingHomeSettings || groupIndex === groups.length - 1} aria-label={`Move ${facet.label} brand down`} onClick={() => void moveHomeFacet("brand", homeSection, facet.key, 1)}>↓</button></span>}
+                  </div></div>
+                  <div className="cs-product-grid">
+                    {families.map((variants, index) => <ProductCard key={variants[0].product_id || variants[0].id} variants={variants} catalog={products} brands={homeBrands} categories={homeCategories} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={label === "Sports" && groupIndex === 0 && index === 0} editMode={adminEditMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />)}
+                  </div>
+                </div>
+              )) : <p className="cs-empty">No active {label.toLowerCase()} brands yet.</p>}
+            </div>
+          ))}
+        </section>
+        <section className="cs-discovery-section" aria-labelledby="shop-by-category-heading">
+          <div className="cs-discovery-heading"><h3 id="shop-by-category-heading">Shop by Category</h3></div>
+          {loading ? <div className="cs-product-grid cs-skeleton-grid" role="status" aria-label="Loading categories and products" aria-busy="true">
+            {Array.from({ length: 4 }, (_, index) => <ProductSkeleton key={index} />)}
+          </div> : homeCategorySections.map(({ section: homeSection, label, groups }) => (
+            <div className="cs-home-section-group" key={label}>
+              <h4 className="cs-home-section-heading">{label}</h4>
+              {groups.length ? groups.map(({ facet, families }, groupIndex) => (
+                <div className="cs-home-facet-group" key={facet.key}>
+                  <div className="cs-home-facet-group-heading"><h5><span aria-hidden="true">{categoryIcon(facet.label)}</span> {facet.label}</h5><div className="cs-home-facet-actions">
+                    <Link href={`/category/${encodeURIComponent(facet.slug)}`}>Shop all</Link>
+                    {adminEditMode && <span><button type="button" disabled={savingHomeSettings || groupIndex === 0} aria-label={`Move ${facet.label} category up`} onClick={() => void moveHomeFacet("category", homeSection, facet.key, -1)}>↑</button><button type="button" disabled={savingHomeSettings || groupIndex === groups.length - 1} aria-label={`Move ${facet.label} category down`} onClick={() => void moveHomeFacet("category", homeSection, facet.key, 1)}>↓</button></span>}
+                  </div></div>
+                  <div className="cs-product-grid">
+                    {families.map((variants, index) => <ProductCard key={variants[0].product_id || variants[0].id} variants={variants} catalog={products} brands={homeBrands} categories={homeCategories} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={label === "Sports" && groupIndex === 0 && index === 0} editMode={adminEditMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />)}
+                  </div>
+                </div>
+              )) : <p className="cs-empty">No active {label.toLowerCase()} categories yet.</p>}
+            </div>
+          ))}
+        </section>
+        <section className="cs-discovery-section" aria-labelledby="featured-products-heading">
+          <div className="cs-discovery-heading"><h3 id="featured-products-heading">Featured</h3><Link href="/sports">Browse all products</Link></div>
+          {featuredFamilies.length ? <div className="cs-product-grid">
+            {featuredFamilies.map((variants, index) => <ProductCard key={variants[0].product_id || variants[0].id} variants={variants} catalog={products} brands={homeBrands} categories={homeCategories} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={index === 0} editMode={adminEditMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />)}
+          </div> : <p className="cs-empty">{loading ? "Loading featured products…" : "Featured products will appear here when the store marks them featured."}</p>}
+        </section>
+      </> : <>
+        {section && <div className="cs-tools cs-sticky-filters">
+          <div className="cs-facet-filter">
+            <span>Brand</span>
+            <div className="cs-chips" aria-label="Filter by brand">
+              {loading ? Array.from({ length: 5 }, (_, index) => <span className="cs-skeleton-block cs-skeleton-chip" key={index} />)
+                : ["All", ...brands.map((item) => item.label)].map((item) => <button key={item} type="button" className={`cs-chip ${facetKey(brand) === facetKey(item) ? "active" : ""}`} onClick={() => { setBrand(item); setPage(1); }}>
+                  {item === "All" ? "All brands" : item}
+                </button>)}
+            </div>
+          </div>
+          <div className="cs-facet-filter">
+            <span>Category</span>
+            <div className="cs-chips" aria-label="Filter by category">
+              {loading ? Array.from({ length: 5 }, (_, index) => <span className="cs-skeleton-block cs-skeleton-chip" key={index} />)
+                : ["All", ...categories.map((item) => item.label)].map((item) => <button key={item} type="button" className={`cs-chip ${facetKey(category) === facetKey(item) ? "active" : ""}`} onClick={() => { setCategory(item); setPage(1); }}>
+                  {item === "All" ? "All categories" : `${categoryIcon(item)} ${item}`}
+                </button>)}
+            </div>
+          </div>
+          {!loading && <div className="cs-filter-selects">
+            <select aria-label="Filter by size" value={size} onChange={(event) => { setSize(event.target.value); setPage(1); }}>
+              <option value="All">All sizes</option>{sizes.map((item) => <option key={item}>{item}</option>)}
+            </select>
+            <select aria-label="Sort products" value={sort} onChange={(event) => { setSort(event.target.value as typeof sort); setPage(1); }}>
+              <option value="default">Recommended</option><option value="featured">Featured</option>
+              <option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option><option value="newest">Newest</option>
+            </select>
+            <input className="cs-search" aria-label="Search products" placeholder="🔍 Product search karo..." value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+          </div>}
+        </div>}
+        {loading ? <div className="cs-product-grid cs-skeleton-grid" role="status" aria-label="Loading products" aria-busy="true">
+          {Array.from({ length: 8 }, (_, index) => <ProductSkeleton key={index} />)}
+        </div> : brandSections.length ? <>
+          {brandSections.map(([brandName, groups], groupIndex) => {
+            const brandItem = brands.find((item) => facetKey(item.label) === facetKey(brandName));
+            const firstIndex = visible.indexOf(groups[0]);
+            return <section className="cs-brand-section" key={brandName}>
+              <div className="cs-brand-section-heading"><h3>{brandItem
+                ? <Link href={`/brand/${encodeURIComponent(brandItem.slug)}`}>{brandName}</Link>
+                : brandName}</h3><span>{groups.length} {groups.length === 1 ? "product" : "products"}
+                  {canReorder && brandSections.length > 1 && <span className="cs-section-order">
+                    <button type="button" disabled={groupIndex === 0} aria-label={`Move ${brandName} section up`} onClick={() => reorderBrandSections(groupIndex, -1)}>↑</button>
+                    <button type="button" disabled={groupIndex === brandSections.length - 1} aria-label={`Move ${brandName} section down`} onClick={() => reorderBrandSections(groupIndex, 1)}>↓</button>
+                  </span>}
+                </span></div>
+              {canReorder ? <AdminSortableGrid groups={groups} onReorder={(ids) => void reorder(ids, brandName === "Other products" ? undefined : brandName)} renderItem={(variants, index) =>
+                <ProductCard variants={variants} catalog={products} brands={brands} categories={categories} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={groupIndex === 0 && index === 0} editMode={adminEditMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />}
+              /> : <div className="cs-product-grid">
+                {groups.map((variants, index) => <ProductCard key={variants[0].product_id || variants[0].id} variants={variants} catalog={products} brands={brands} categories={categories} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={firstIndex === 0 && index === 0} editMode={adminEditMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />)}
+              </div>}
+            </section>;
+          })}
+          {hasMore && <div className="cs-load-more"><button type="button" onClick={() => setPage((current) => current + 1)}>Load more</button><span>Showing {visible.length} of {shown.length}</span></div>}
+        </> : <div className="cs-empty">{sectionProducts.length ? "😕 Koi product nahi mila." : "No products are currently available."}</div>}
+      </>}
     </section>
 
     <div className="cs-features">
@@ -505,9 +976,9 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
       <div className="cs-section-title"><small>— Easy &amp; fast</small><h2>How to <span>order</span></h2></div>
       <div className="cs-steps">
         <article><span className="cs-step-number">01</span><span className="cs-step-icon">🛍️</span><h3>Choose your gear</h3><p>Browse the collection, select a size or colour if available, then add your product to the cart.</p></article>
-        <article><span className="cs-step-number">02</span><span className="cs-step-icon">🛒</span><h3>Review your cart</h3><p>Check quantities and the total before sending your order request.</p></article>
-        <article><span className="cs-step-number">03</span><span className="cs-step-icon">📲</span><h3>Place your order</h3><p>Share your name and mobile number so the store can follow up with you.</p></article>
-        <article><span className="cs-step-number">04</span><span className="cs-step-icon">✅</span><h3>Confirm the details</h3><p>The shop will confirm product availability, payment and delivery or pickup.</p></article>
+        <article><span className="cs-step-number">02</span><span className="cs-step-icon">🛒</span><h3>Review your cart</h3><p>Check quantities and the total, then choose delivery or store pickup.</p></article>
+        <article><span className="cs-step-number">03</span><span className="cs-step-icon">📍</span><h3>Enter your details</h3><p>Add your contact number and delivery address, with an optional map pin.</p></article>
+        <article><span className="cs-step-number">04</span><span className="cs-step-icon">✅</span><h3>Stay updated</h3><p>The shop confirms stock and updates your order as it is prepared and delivered.</p></article>
       </div>
       <div className="cs-order-cta"><Link className="cs-cta" href="/cart">Open cart</Link><small>No online payment is collected at checkout.</small></div>
     </section>
@@ -516,13 +987,13 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
       <div className="cs-section-title"><small>— Our store</small><h2>About <span>City Sports</span></h2></div>
       <div className="cs-about-grid">
         <div className="cs-about-text">
-          <p>Find sports and fitness products in one place. Browse the live collection, check available variants and send an order request directly to the store.</p>
+          <p>Find sports and fitness products in one place. Browse the live collection, check available variants and place your order directly with the store.</p>
           <p>Whether you are choosing new equipment or looking for the right size, the store can help confirm the details before your order is finalized.</p>
-          <p>Product availability and final delivery or pickup arrangements are confirmed by the shop after your request is received.</p>
+          <p>The shop confirms product availability and keeps your order status up to date from confirmation through delivery or pickup.</p>
         </div>
         <div className="cs-stats">
-          <div><b>{products.length}</b><span>Products listed</span></div>
-          <div><b>{categories.length}</b><span>Categories</span></div>
+          <div><b>{activeFamilies.length}</b><span>Products listed</span></div>
+          <div><b>{homeCategories.length}</b><span>Categories</span></div>
           <div><b>{store?.gst_enabled ? `${store.gst_rate}%` : "—"}</b><span>GST at checkout</span></div>
           <div><b>LIVE</b><span>Store catalog</span></div>
         </div>
@@ -546,6 +1017,8 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
       <div className="cs-contact-grid">
         <div className="cs-contact-box">
           <div className="cs-contact-item"><span>🏆</span><div><h3>Store</h3><p>City Sports</p></div></div>
+          <div className="cs-contact-item"><span>☎️</span><div><h3>Phone</h3><a href="tel:+919131181848">+91 91311 81848</a></div></div>
+          <div className="cs-contact-item"><span>✉️</span><div><h3>Email</h3><a href="mailto:hariomchoudhary0007@gmail.com">hariomchoudhary0007@gmail.com</a></div></div>
           <div className="cs-contact-item"><span>🛍️</span><div><h3>Browse</h3><a href="#shop">View the live product collection</a></div></div>
           <div className="cs-contact-item"><span>📲</span><div><h3>Order support</h3><p>Submit your cart and the store will contact you to confirm availability and delivery details.</p></div></div>
         </div>
@@ -572,17 +1045,37 @@ export default function Marketplace({ section = null }: { section?: "sports" | "
     <section className="cs-section" id="faq">
       <div className="cs-section-title"><small>— Questions &amp; answers</small><h2>Frequently asked <span>questions</span></h2></div>
       <div className="cs-faq-list">
-        <details open><summary>How do I place an order?</summary><div className="cs-answer">Add products to your cart, enter your name and 10-digit mobile number, then submit the order request.</div></details>
-        <details><summary>Is online payment collected?</summary><div className="cs-answer">No. The store will contact you to confirm payment and delivery or pickup details.</div></details>
+        <details open><summary>How do I place an order?</summary><div className="cs-answer">Add products to your cart, enter your contact details, and provide your full address for delivery or choose store pickup.</div></details>
+        <details><summary>Is online payment collected?</summary><div className="cs-answer">No. Choose cash or UPI as your preference; pay directly to the shop when your order is delivered or collected.</div></details>
         <details><summary>Are the products in stock?</summary><div className="cs-answer">The catalog shows current stock information. The store confirms availability when processing your order.</div></details>
         <details><summary>Can I choose a size or colour?</summary><div className="cs-answer">If a product has variants, open its product page to choose an available size or colour.</div></details>
-        <details><summary>What happens after I submit my request?</summary><div className="cs-answer">The shop receives your order request and follows up to confirm the items and arrange payment and delivery or pickup.</div></details>
+        <details><summary>What happens after I place my order?</summary><div className="cs-answer">The shop confirms stock, prepares your order and updates its status through delivery or store pickup. You can optionally allow location access to add a map pin.</div></details>
       </div>
     </section>
 
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "SportingGoodsStore",
+      name: "City Sports",
+      url: "https://citysports.vercel.app",
+      telephone: "+91 91311 81848",
+      email: "hariomchoudhary0007@gmail.com",
+      address: {
+        "@type": "PostalAddress",
+        streetAddress: "B1, Prince Palace, AB Road, Janki Nagar, opposite Sky Heights, Navlakha",
+        addressLocality: "Indore",
+        addressRegion: "Madhya Pradesh",
+        postalCode: "452001",
+        addressCountry: "IN",
+      },
+      areaServed: "Indore",
+    }).replace(/</g, "\\u003c") }} />
     <footer className="cs-footer">
       <b>CITY SPORTS</b>
       <p>Gear up. Game on.</p>
+      <nav className="cs-legal-links" aria-label="Legal and company links">
+        <Link href="/terms">Terms of use</Link><Link href="/privacy">Privacy</Link><Link href="/legal">Legal notice</Link><Link href="/company">Company</Link>
+      </nav>
       <small>© {new Date().getFullYear()} City Sports. All rights reserved.</small>
     </footer>
 
