@@ -776,6 +776,13 @@ export default function Marketplace({
           <Link href="/nutrition" className={section === "nutrition" ? "active" : ""}>Nutrition</Link>
         </nav>
         <div className="cs-header-actions">
+          {section && !loading && <input
+            className="cs-search cs-header-search"
+            aria-label={`Search ${section} products`}
+            placeholder={`🔍 ${section === "nutrition" ? "Nutrition" : "Sports"} search`}
+            value={search}
+            onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+          />}
           <Link className="cs-header-cart" href="/cart" aria-label={`Open cart, ${itemCount} items`}>🛒 <span>{itemCount}</span></Link>
           <CustomerAccountMenu shopId={store?.id || ""} />
         </div>
@@ -784,15 +791,27 @@ export default function Marketplace({
 
     <section className="cs-hero" id="top">
       <div className="cs-hero-copy">
-        <span className="cs-tag">{homeDiscovery ? "Sports & Nutrition Store" : "Premium sports gear · Online store"}</span>
+        <span className="cs-tag">{homeDiscovery
+          ? "Sports & Nutrition Store"
+          : section === "nutrition"
+            ? "Sports nutrition & supplements"
+            : section === "sports"
+              ? "Premium sports gear"
+              : "Premium sports gear · Online store"}</span>
         <h1>{initialBrand ? <>SHOP <em>{initialBrand}</em></> : initialCategory ? <>{initialCategory} <em>GEAR</em></> : homeDiscovery
           ? homeSettings.hero.title.split("\n").map((line, index) => <span key={`${index}-${line}`}>{index > 0 && <br />}{index === 0 ? <span className="cs-home-hero-title-line">{line}</span> : <em>{line}</em>}</span>)
-          : <>GEAR <em>UP.</em><br /><span>GAME</span> <em>ON.</em></>}</h1>
+          : section === "nutrition"
+            ? <>FUEL <em>YOUR GAME.</em></>
+            : <>GEAR <em>UP.</em><br /><span>GAME</span> <em>ON.</em></>}</h1>
         <p>{initialBrand
           ? `Browse ${initialBrand} products available at City Sports in Indore.`
           : initialCategory
             ? `Browse ${initialCategory} products, brands and available variants at City Sports.`
-            : homeDiscovery ? homeSettings.hero.description : "Cricket, football, badminton, gym equipment aur sportswear — apna game upgrade karne ke liye sab ek jagah."}</p>
+            : homeDiscovery
+              ? homeSettings.hero.description
+              : section === "nutrition"
+                ? "Protein, creatine, vitamins aur trusted nutrition brands — performance aur recovery ke liye sab ek jagah."
+                : "Cricket, football, badminton, gym equipment aur sportswear — apna game upgrade karne ke liye sab ek jagah."}</p>
         <div className="cs-cta-row">
           {section === null && <>
             <Link className="cs-cta" href="/sports">Sports</Link>
@@ -849,34 +868,11 @@ export default function Marketplace({
       <span>🏏 CRICKET</span><span>⚽ FOOTBALL</span><span>🏸 BADMINTON</span><span>🏀 BASKETBALL</span><span>🏋️ GYM EQUIPMENT</span><span>👕 SPORTSWEAR</span><span>👟 SHOES</span>
     </div></div>
 
-    {!homeDiscovery && <section className="cs-shop" id="shop">
-      <div className="cs-section-title"><small>— The collection</small><h2>{homeDiscovery ? <>Shop by <span>brand &amp; category</span></> : <>Choose your <span>gear</span></>}</h2></div>
+    <section className="cs-shop" id="shop">
       {error && <p className="cs-message cs-error" role="alert">{error} <button type="button" onClick={() => setRetryKey((key) => key + 1)}>Retry</button></p>}
       {storageError && <p className="cs-message cs-error" role="alert">{storageError}</p>}
       {homeDiscovery ? <>
-        <section className="cs-discovery-section" aria-labelledby="shop-by-brand-heading">
-          <div className="cs-discovery-heading"><h3 id="shop-by-brand-heading">Shop by Brand</h3></div>
-          {loading ? <div className="cs-product-grid cs-skeleton-grid" role="status" aria-label="Loading brands and products" aria-busy="true">
-            {Array.from({ length: 4 }, (_, index) => <ProductSkeleton key={index} />)}
-          </div> : homeBrandSections.map(({ section: homeSection, label, groups }) => (
-            <div className="cs-home-section-group" key={label}>
-              <h4 className="cs-home-section-heading">{label}</h4>
-              {groups.length ? groups.map(({ facet, families }, groupIndex) => (
-                <div className="cs-home-facet-group" key={facet.key}>
-                  <div className="cs-home-facet-group-heading"><h5>{facet.label}</h5><div className="cs-home-facet-actions">
-                    <Link href={`/brand/${encodeURIComponent(facet.slug)}`}>Shop all</Link>
-                    {adminEditMode && <span><button type="button" disabled={savingHomeSettings || groupIndex === 0} aria-label={`Move ${facet.label} brand up`} onClick={() => void moveHomeFacet("brand", homeSection, facet.key, -1)}>↑</button><button type="button" disabled={savingHomeSettings || groupIndex === groups.length - 1} aria-label={`Move ${facet.label} brand down`} onClick={() => void moveHomeFacet("brand", homeSection, facet.key, 1)}>↓</button></span>}
-                  </div></div>
-                  <div className="cs-product-grid">
-                    {families.map((variants, index) => <ProductCard key={variants[0].product_id || variants[0].id} variants={variants} catalog={products} brands={homeBrands} categories={homeCategories} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={label === "Sports" && groupIndex === 0 && index === 0} editMode={adminEditMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />)}
-                  </div>
-                </div>
-              )) : <p className="cs-empty">No active {label.toLowerCase()} brands yet.</p>}
-            </div>
-          ))}
-        </section>
         <section className="cs-discovery-section" aria-labelledby="shop-by-category-heading">
-          <div className="cs-discovery-heading"><h3 id="shop-by-category-heading">Shop by Category</h3></div>
           {loading ? <div className="cs-product-grid cs-skeleton-grid" role="status" aria-label="Loading categories and products" aria-busy="true">
             {Array.from({ length: 4 }, (_, index) => <ProductSkeleton key={index} />)}
           </div> : homeCategorySections.map(({ section: homeSection, label, groups }) => (
@@ -888,7 +884,7 @@ export default function Marketplace({
                     <Link href={`/category/${encodeURIComponent(facet.slug)}`}>Shop all</Link>
                     {adminEditMode && <span><button type="button" disabled={savingHomeSettings || groupIndex === 0} aria-label={`Move ${facet.label} category up`} onClick={() => void moveHomeFacet("category", homeSection, facet.key, -1)}>↑</button><button type="button" disabled={savingHomeSettings || groupIndex === groups.length - 1} aria-label={`Move ${facet.label} category down`} onClick={() => void moveHomeFacet("category", homeSection, facet.key, 1)}>↓</button></span>}
                   </div></div>
-                  <div className="cs-product-grid">
+                  <div className="cs-product-grid cs-product-track">
                     {families.map((variants, index) => <ProductCard key={variants[0].product_id || variants[0].id} variants={variants} catalog={products} brands={homeBrands} categories={homeCategories} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={label === "Sports" && groupIndex === 0 && index === 0} editMode={adminEditMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />)}
                   </div>
                 </div>
@@ -896,43 +892,7 @@ export default function Marketplace({
             </div>
           ))}
         </section>
-        <section className="cs-discovery-section" aria-labelledby="featured-products-heading">
-          <div className="cs-discovery-heading"><h3 id="featured-products-heading">Featured</h3><Link href="/sports">Browse all products</Link></div>
-          {featuredFamilies.length ? <div className="cs-product-grid">
-            {featuredFamilies.map((variants, index) => <ProductCard key={variants[0].product_id || variants[0].id} variants={variants} catalog={products} brands={homeBrands} categories={homeCategories} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={index === 0} editMode={adminEditMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />)}
-          </div> : <p className="cs-empty">{loading ? "Loading featured products…" : "Featured products will appear here when the store marks them featured."}</p>}
-        </section>
       </> : <>
-        {section && <div className="cs-tools cs-sticky-filters">
-          <div className="cs-facet-filter">
-            <span>Brand</span>
-            <div className="cs-chips" aria-label="Filter by brand">
-              {loading ? Array.from({ length: 5 }, (_, index) => <span className="cs-skeleton-block cs-skeleton-chip" key={index} />)
-                : ["All", ...brands.map((item) => item.label)].map((item) => <button key={item} type="button" className={`cs-chip ${facetKey(brand) === facetKey(item) ? "active" : ""}`} onClick={() => { setBrand(item); setPage(1); }}>
-                  {item === "All" ? "All brands" : item}
-                </button>)}
-            </div>
-          </div>
-          <div className="cs-facet-filter">
-            <span>Category</span>
-            <div className="cs-chips" aria-label="Filter by category">
-              {loading ? Array.from({ length: 5 }, (_, index) => <span className="cs-skeleton-block cs-skeleton-chip" key={index} />)
-                : ["All", ...categories.map((item) => item.label)].map((item) => <button key={item} type="button" className={`cs-chip ${facetKey(category) === facetKey(item) ? "active" : ""}`} onClick={() => { setCategory(item); setPage(1); }}>
-                  {item === "All" ? "All categories" : `${categoryIcon(item)} ${item}`}
-                </button>)}
-            </div>
-          </div>
-          {!loading && <div className="cs-filter-selects">
-            <select aria-label="Filter by size" value={size} onChange={(event) => { setSize(event.target.value); setPage(1); }}>
-              <option value="All">All sizes</option>{sizes.map((item) => <option key={item}>{item}</option>)}
-            </select>
-            <select aria-label="Sort products" value={sort} onChange={(event) => { setSort(event.target.value as typeof sort); setPage(1); }}>
-              <option value="default">Recommended</option><option value="featured">Featured</option>
-              <option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option><option value="newest">Newest</option>
-            </select>
-            <input className="cs-search" aria-label="Search products" placeholder="🔍 Product search karo..." value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
-          </div>}
-        </div>}
         {loading ? <div className="cs-product-grid cs-skeleton-grid" role="status" aria-label="Loading products" aria-busy="true">
           {Array.from({ length: 8 }, (_, index) => <ProductSkeleton key={index} />)}
         </div> : brandSections.length ? <>
@@ -950,7 +910,7 @@ export default function Marketplace({
                 </span></div>
               {canReorder ? <AdminSortableGrid groups={groups} onReorder={(ids) => void reorder(ids, brandName === "Other products" ? undefined : brandName)} renderItem={(variants, index) =>
                 <ProductCard variants={variants} catalog={products} brands={brands} categories={categories} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={groupIndex === 0 && index === 0} editMode={adminEditMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />}
-              /> : <div className="cs-product-grid">
+              /> : <div className="cs-product-grid cs-product-track">
                 {groups.map((variants, index) => <ProductCard key={variants[0].product_id || variants[0].id} variants={variants} catalog={products} brands={brands} categories={categories} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={firstIndex === 0 && index === 0} editMode={adminEditMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />)}
               </div>}
             </section>;
@@ -958,7 +918,7 @@ export default function Marketplace({
           {hasMore && <div className="cs-load-more"><button type="button" onClick={() => setPage((current) => current + 1)}>Load more</button><span>Showing {visible.length} of {shown.length}</span></div>}
         </> : <div className="cs-empty">{sectionProducts.length ? "😕 Koi product nahi mila." : "No products are currently available."}</div>}
       </>}
-    </section>}
+    </section>
 
     <div className="cs-features">
       <article><span>📦</span><h3>Live collection</h3><p>Browse products currently listed by the store.</p></article>

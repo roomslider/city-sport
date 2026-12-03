@@ -59,7 +59,7 @@ export default function AdminSortableGrid({
   };
   return <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={endDrag}>
     <SortableContext items={ids} strategy={rectSortingStrategy}>
-      <div className="cs-product-grid">
+      <div className="cs-product-grid cs-product-track">
         {groups.map((variants, index) => {
           const id = variants[0].product_id || variants[0].id;
           return <SortableCard key={id} id={id}>{renderItem(variants, index)}</SortableCard>;
