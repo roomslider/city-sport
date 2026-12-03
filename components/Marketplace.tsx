@@ -855,12 +855,12 @@ export default function Marketplace({
     </div></div>
 
     <section className="cs-shop" id="shop">
-      <div className="cs-section-title"><small>— The collection</small><h2>{homeDiscovery ? <>Shop <span>Sports &amp; Nutrition</span></> : <>Choose your <span>gear</span></>}</h2></div>
+      <div className="cs-section-title"><small>— The collection</small><h2>{homeDiscovery ? <>Shop by <span>brand &amp; category</span></> : <>Choose your <span>gear</span></>}</h2></div>
       {error && <p className="cs-message cs-error" role="alert">{error} <button type="button" onClick={() => setRetryKey((key) => key + 1)}>Retry</button></p>}
       {storageError && <p className="cs-message cs-error" role="alert">{storageError}</p>}
       {homeDiscovery ? <>
         <section className="cs-discovery-section" aria-labelledby="shop-by-brand-heading">
-          <div className="cs-discovery-heading"><h3 id="shop-by-brand-heading">Brands</h3></div>
+          <div className="cs-discovery-heading"><h3 id="shop-by-brand-heading">Shop by Brand</h3></div>
           {loading ? <div className="cs-product-grid cs-skeleton-grid" role="status" aria-label="Loading brands and products" aria-busy="true">
             {Array.from({ length: 4 }, (_, index) => <ProductSkeleton key={index} />)}
           </div> : homeBrandSections.map(({ section: homeSection, label, groups }) => (
@@ -872,7 +872,7 @@ export default function Marketplace({
                     <Link href={`/brand/${encodeURIComponent(facet.slug)}`}>Shop all</Link>
                     {adminEditMode && <span><button type="button" disabled={savingHomeSettings || groupIndex === 0} aria-label={`Move ${facet.label} brand up`} onClick={() => void moveHomeFacet("brand", homeSection, facet.key, -1)}>↑</button><button type="button" disabled={savingHomeSettings || groupIndex === groups.length - 1} aria-label={`Move ${facet.label} brand down`} onClick={() => void moveHomeFacet("brand", homeSection, facet.key, 1)}>↓</button></span>}
                   </div></div>
-                  <div className="cs-product-grid cs-product-track">
+                  <div className="cs-product-grid">
                     {families.map((variants, index) => <ProductCard key={variants[0].product_id || variants[0].id} variants={variants} catalog={products} brands={homeBrands} categories={homeCategories} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={label === "Sports" && groupIndex === 0 && index === 0} editMode={adminEditMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />)}
                   </div>
                 </div>
@@ -881,7 +881,7 @@ export default function Marketplace({
           ))}
         </section>
         <section className="cs-discovery-section" aria-labelledby="shop-by-category-heading">
-          <div className="cs-discovery-heading"><h3 id="shop-by-category-heading">Categories</h3></div>
+          <div className="cs-discovery-heading"><h3 id="shop-by-category-heading">Shop by Category</h3></div>
           {loading ? <div className="cs-product-grid cs-skeleton-grid" role="status" aria-label="Loading categories and products" aria-busy="true">
             {Array.from({ length: 4 }, (_, index) => <ProductSkeleton key={index} />)}
           </div> : homeCategorySections.map(({ section: homeSection, label, groups }) => (
@@ -893,7 +893,7 @@ export default function Marketplace({
                     <Link href={`/category/${encodeURIComponent(facet.slug)}`}>Shop all</Link>
                     {adminEditMode && <span><button type="button" disabled={savingHomeSettings || groupIndex === 0} aria-label={`Move ${facet.label} category up`} onClick={() => void moveHomeFacet("category", homeSection, facet.key, -1)}>↑</button><button type="button" disabled={savingHomeSettings || groupIndex === groups.length - 1} aria-label={`Move ${facet.label} category down`} onClick={() => void moveHomeFacet("category", homeSection, facet.key, 1)}>↓</button></span>}
                   </div></div>
-                  <div className="cs-product-grid cs-product-track">
+                  <div className="cs-product-grid">
                     {families.map((variants, index) => <ProductCard key={variants[0].product_id || variants[0].id} variants={variants} catalog={products} brands={homeBrands} categories={homeCategories} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={label === "Sports" && groupIndex === 0 && index === 0} editMode={adminEditMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />)}
                   </div>
                 </div>
@@ -903,7 +903,7 @@ export default function Marketplace({
         </section>
         <section className="cs-discovery-section" aria-labelledby="featured-products-heading">
           <div className="cs-discovery-heading"><h3 id="featured-products-heading">Featured</h3><Link href="/sports">Browse all products</Link></div>
-          {featuredFamilies.length ? <div className="cs-product-grid cs-product-track">
+          {featuredFamilies.length ? <div className="cs-product-grid">
             {featuredFamilies.map((variants, index) => <ProductCard key={variants[0].product_id || variants[0].id} variants={variants} catalog={products} brands={homeBrands} categories={homeCategories} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={index === 0} editMode={adminEditMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />)}
           </div> : <p className="cs-empty">{loading ? "Loading featured products…" : "Featured products will appear here when the store marks them featured."}</p>}
         </section>
@@ -955,7 +955,7 @@ export default function Marketplace({
                 </span></div>
               {canReorder ? <AdminSortableGrid groups={groups} onReorder={(ids) => void reorder(ids, brandName === "Other products" ? undefined : brandName)} renderItem={(variants, index) =>
                 <ProductCard variants={variants} catalog={products} brands={brands} categories={categories} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={groupIndex === 0 && index === 0} editMode={adminEditMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />}
-              /> : <div className="cs-product-grid cs-product-track">
+              /> : <div className="cs-product-grid">
                 {groups.map((variants, index) => <ProductCard key={variants[0].product_id || variants[0].id} variants={variants} catalog={products} brands={brands} categories={categories} wishlist={wishlist} toggleWishlist={toggleWishlist} priority={firstIndex === 0 && index === 0} editMode={adminEditMode} shopId={store?.id || ""} onPatch={patchProduct} onDelete={deleteProduct} />)}
               </div>}
             </section>;
