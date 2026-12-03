@@ -8,6 +8,7 @@ import { isCloudinaryImageUrl, optimizedProductImageUrl } from "@/lib/product-im
 import { useCommerce } from "@/components/CommerceProvider";
 import CartQuantityControl from "@/components/CartQuantityControl";
 import ProductPrice from "@/components/ProductPrice";
+import InstallAppButton from "@/components/InstallAppButton";
 import {
   DEFAULT_HOME_SETTINGS,
   invalidateMarketplaceCatalog,
@@ -774,17 +775,19 @@ export default function Marketplace({
         <nav className="cs-nav-links" aria-label="Main navigation">
           <Link href="/sports" className={section === "sports" ? "active" : ""}>Sports</Link>
           <Link href="/nutrition" className={section === "nutrition" ? "active" : ""}>Nutrition</Link>
+          <a href="#shop">Gear</a><Link href="/cart#wishlist">Wishlist ({wishlist.length})</Link><a href="#location">Location</a><a href="#how">How to order</a><a href="#about">About</a><a href="#faq">FAQ</a><a href="#contact">Contact</a>
         </nav>
         <div className="cs-header-actions">
-          <Link className="cs-header-cart" href="/cart" aria-label={`Open cart, ${itemCount} items`}>🛒 <span>{itemCount}</span></Link>
+          <InstallAppButton />
           <CustomerAccountMenu shopId={store?.id || ""} />
+          <Link className="cs-header-cart" href="/cart" aria-label={`Open cart, ${itemCount} items`}>🛒 <span>{itemCount}</span></Link>
         </div>
       </div>
     </header>
 
     <section className="cs-hero" id="top">
       <div className="cs-hero-copy">
-        <span className="cs-tag">{homeDiscovery ? "Sports & Nutrition Store" : "Premium sports gear · Online store"}</span>
+        <span className="cs-tag">{homeDiscovery ? homeSettings.hero.eyebrow : "Premium sports gear · Online store"}</span>
         <h1>{initialBrand ? <>SHOP <em>{initialBrand}</em></> : initialCategory ? <>{initialCategory} <em>GEAR</em></> : homeDiscovery
           ? homeSettings.hero.title.split("\n").map((line, index) => <span key={`${index}-${line}`}>{index > 0 && <br />}{index === 0 ? <span className="cs-home-hero-title-line">{line}</span> : <em>{line}</em>}</span>)
           : <>GEAR <em>UP.</em><br /><span>GAME</span> <em>ON.</em></>}</h1>
@@ -794,10 +797,12 @@ export default function Marketplace({
             ? `Browse ${initialCategory} products, brands and available variants at City Sports.`
             : homeDiscovery ? homeSettings.hero.description : "Cricket, football, badminton, gym equipment aur sportswear — apna game upgrade karne ke liye sab ek jagah."}</p>
         <div className="cs-cta-row">
+          <a className="cs-cta" href="#shop">Shop now</a>
           {section === null && <>
             <Link className="cs-cta" href="/sports">Sports</Link>
             <Link className="cs-cta" href="/nutrition">Nutrition</Link>
           </>}
+          <a className="cs-cta cs-cta-ghost" href="#how">How to order</a>
           {section === null && adminEditMode && <button type="button" className="cs-cta" onClick={() => setShowAddProduct(true)}>＋ Add product</button>}
         </div>
       </div>
@@ -849,7 +854,7 @@ export default function Marketplace({
       <span>🏏 CRICKET</span><span>⚽ FOOTBALL</span><span>🏸 BADMINTON</span><span>🏀 BASKETBALL</span><span>🏋️ GYM EQUIPMENT</span><span>👕 SPORTSWEAR</span><span>👟 SHOES</span>
     </div></div>
 
-    {!homeDiscovery && <section className="cs-shop" id="shop">
+    <section className="cs-shop" id="shop">
       <div className="cs-section-title"><small>— The collection</small><h2>{homeDiscovery ? <>Shop by <span>brand &amp; category</span></> : <>Choose your <span>gear</span></>}</h2></div>
       {error && <p className="cs-message cs-error" role="alert">{error} <button type="button" onClick={() => setRetryKey((key) => key + 1)}>Retry</button></p>}
       {storageError && <p className="cs-message cs-error" role="alert">{storageError}</p>}
@@ -958,7 +963,7 @@ export default function Marketplace({
           {hasMore && <div className="cs-load-more"><button type="button" onClick={() => setPage((current) => current + 1)}>Load more</button><span>Showing {visible.length} of {shown.length}</span></div>}
         </> : <div className="cs-empty">{sectionProducts.length ? "😕 Koi product nahi mila." : "No products are currently available."}</div>}
       </>}
-    </section>}
+    </section>
 
     <div className="cs-features">
       <article><span>📦</span><h3>Live collection</h3><p>Browse products currently listed by the store.</p></article>
