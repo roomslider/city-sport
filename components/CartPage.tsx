@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
@@ -99,6 +99,7 @@ export default function CartPage() {
   const [paymentPreference, setPaymentPreference] = useState<"cash" | "upi">("cash");
   const [location, setLocation] = useState<{ latitude: number; longitude: number } | null>(null);
   const [locationMessage, setLocationMessage] = useState("");
+  const automaticLocationRequested = useRef(false);
   const [couponCode, setCouponCode] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
   const [couponMessage, setCouponMessage] = useState("");
@@ -241,7 +242,7 @@ export default function CartPage() {
   const taxableSubtotal = Math.max(0, subtotal - discountAmount);
   const gst = store?.gst_enabled ? taxableSubtotal * Number(store.gst_rate) / 100 : 0;
   const total = taxableSubtotal + gst;
-  const canCheckout = authReady && (!accountUserId || customerProfileReady)
+  const canCheckout = authReady && !!accountUserId && customerProfileReady
     && !customerProfileLoading
     && cart.length > 0 && cart.every((item) => {
     const product = products.find((entry) => entry.id === item.product_id);
@@ -326,7 +327,7 @@ export default function CartPage() {
     }
   }
 
-  function useCurrentLocation() {
+  const useCurrentLocation = useCallback(() => {
     if (!navigator.geolocation) {
       setLocationMessage("Location is not supported by this browser. You can still enter your address.");
       return;
@@ -344,11 +345,17 @@ export default function CartPage() {
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
     );
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!accountUserId || !customerProfileReady || deliveryType !== "delivery" || automaticLocationRequested.current) return;
+    automaticLocationRequested.current = true;
+    useCurrentLocation();
+  }, [accountUserId, customerProfileReady, deliveryType, useCurrentLocation]);
 
   async function submitOrder(event: FormEvent) {
     event.preventDefault();
-    if (!supabase || !store || !canCheckout) return;
+    if (!supabase || !store || !accountUserId || !customerProfileReady || !canCheckout) return;
     setBusy(true);
     setError("");
     setSuccess("");
@@ -518,7 +525,7 @@ export default function CartPage() {
                 {deliveryType === "delivery" && <>
                   <div className="cs-checkout-wide"><label htmlFor="delivery-address">House / flat, building and street</label><input id="delivery-address" autoComplete="address-line1" required minLength={8} maxLength={240} value={delivery.address} onChange={(event) => setDelivery({ ...delivery, address: event.target.value })} placeholder="House number, building, street" /></div>
                   <div><label htmlFor="delivery-area">Area / locality</label><input id="delivery-area" autoComplete="address-level3" required minLength={2} maxLength={120} value={delivery.area} onChange={(event) => setDelivery({ ...delivery, area: event.target.value })} /></div>
-                  <div><label htmlFor="delivery-landmark">Nearby landmark (optional)</label><input id="delivery-landmark" maxLength={120} value={delivery.landmark} onChange={(event) => setDelivery({ ...delivery, landmark: event.target.value })} /></div>
+                  <div><label htmlFor="delivery-landmark">Nearby landmark</label><input id="delivery-landmark" required minLength={2} maxLength={120} value={delivery.landmark} onChange={(event) => setDelivery({ ...delivery, landmark: event.target.value })} /></div>
                   <div><label htmlFor="delivery-city">City</label><input id="delivery-city" autoComplete="address-level2" required minLength={2} maxLength={80} value={delivery.city} onChange={(event) => setDelivery({ ...delivery, city: event.target.value })} /></div>
                   <div><label htmlFor="delivery-pin">PIN code</label><input id="delivery-pin" autoComplete="postal-code" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={delivery.postalCode} onChange={(event) => setDelivery({ ...delivery, postalCode: event.target.value.replace(/\D/g, "").slice(0, 6) })} /></div>
                   <div className="cs-checkout-wide">
@@ -532,6 +539,7 @@ export default function CartPage() {
               </div>
             </fieldset>
             <button className="cs-place-order" disabled={busy || !canCheckout}>{busy ? "Placing order…" : "Place order"}</button>
+            {authReady && !accountUserId && <small>Sign in from the Account menu to place an order.</small>}
             {accountUserId && !customerProfileReady && <small>
               {customerProfileLoading ? "Loading your customer profile…" : "Complete your username and mobile profile from the Account menu before placing an order."}
             </small>}
