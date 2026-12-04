@@ -1070,6 +1070,41 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
 .cs-cart-empty { margin-top: 24px; color: var(--muted); text-align: center; }
 .cs-cart-empty span { font-size: 60px; }
 .cs-cart-empty a { color: var(--red-hot); }
+.cs-order-history-section { padding-top: 0; }
+.cs-order-history { display: grid; gap: 18px; }
+.cs-order-history-search {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 260px));
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.cs-order-history-search > div { display: grid; gap: 6px; }
+.cs-order-history-search label { color: var(--muted); font-size: 12px; font-weight: 800; text-transform: uppercase; }
+.cs-order-history-search input { width: 100%; min-height: 44px; }
+.cs-order-history-list { display: grid; gap: 14px; }
+.cs-order-history-card { padding: 16px; border: 1px solid var(--line); background: var(--panel); }
+.cs-order-history-card header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.cs-order-history-card header div { display: grid; gap: 4px; }
+.cs-order-history-card header strong { color: var(--white); font: 700 20px "Barlow Condensed", sans-serif; }
+.cs-order-history-card header small { color: var(--muted); }
+.cs-order-status { padding: 6px 10px; border: 1px solid var(--line); color: var(--cream); font-size: 12px; font-weight: 800; }
+.cs-order-status-confirmed, .cs-order-status-preparing, .cs-order-status-ready, .cs-order-status-out_for_delivery { border-color: var(--red); color: var(--red-hot); }
+.cs-order-status-delivered { border-color: #5d9a72; color: #9bd2aa; }
+.cs-order-status-cancelled { border-color: #8e4b4b; color: #dd9797; }
+.cs-order-timeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 18px 0; padding: 0; list-style: none; }
+.cs-order-timeline li { display: grid; justify-items: center; gap: 5px; color: var(--muted); text-align: center; font-size: 11px; }
+.cs-order-timeline li span { display: grid; width: 28px; height: 28px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--panel2); }
+.cs-order-timeline li.reached { color: var(--cream); }
+.cs-order-timeline li.reached span { border-color: var(--red); background: var(--red); color: var(--white); }
+.cs-order-timeline li.cancelled.reached span { border-color: #8e4b4b; background: #6e3030; }
+.cs-order-history-details { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.cs-order-history-details > div { display: flex; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: 12px; }
+.cs-order-history-details > strong { color: var(--white); font: 700 22px "Barlow Condensed", sans-serif; }
+.cs-order-history-items { display: grid; gap: 6px; margin: 0; padding: 10px 0 0; border-top: 1px solid var(--line); list-style: none; }
+.cs-order-history-items li { display: flex; justify-content: space-between; gap: 12px; color: var(--cream); font-size: 13px; }
+.cs-order-history-items b { flex: none; }
 .cs-cart-footer { flex: none; padding: 14px 20px calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); border-radius: 24px 24px 0 0; background: #0d0d11; box-shadow: 0 -16px 40px -20px rgba(0,0,0,.9); }
 .cs-cart-section .cs-cart-footer { position: sticky; top: 110px; max-width: none; margin: 0; padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 18px 48px rgba(0,0,0,.32); }
 .cs-cart-footer h2 { margin: 0 0 18px; color: var(--white); font: 30px/.95 "Bebas Neue", Impact, sans-serif; letter-spacing: 1px; }
@@ -1154,6 +1189,10 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
 .cs-profile-button > span:first-child { display: grid; width: 26px; height: 26px; place-items: center; border-radius: 50%; background: var(--panel2); font-size: 18px; }
 .cs-account-menu { position: absolute; top: calc(100% + 10px); right: 0; z-index: 100; display: grid; width: min(300px, calc(100vw - 28px)); gap: 9px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: #17171c; color: var(--white); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
 .cs-account-menu strong { overflow-wrap: anywhere; }
+.cs-customer-profile-form { display: grid; gap: 7px; padding: 10px; border: 1px solid var(--line); background: var(--panel); }
+.cs-customer-profile-form label { color: var(--cream); font-size: 12px; font-weight: 700; }
+.cs-customer-profile-form input { width: 100%; min-height: 40px; padding: 8px; border: 1px solid var(--line); background: var(--panel2); color: var(--white); }
+.cs-customer-profile-form > small { color: var(--muted); font-size: 11px; }
 .cs-account-menu small { color: var(--muted); overflow-wrap: anywhere; }
 .cs-account-menu button, .cs-account-menu a { min-height: 40px; display: flex; align-items: center; justify-content: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); color: var(--white); cursor: pointer; font-size: 13px; font-weight: 700; text-align: center; text-decoration: none; }
 .cs-account-menu button:disabled { opacity: .6; cursor: default; }
@@ -1196,6 +1235,8 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
 .cs-cart-footer h2 small { color: var(--muted); font: 500 13px "Barlow", sans-serif; letter-spacing: 0; }
 @media (max-width: 860px) {
   .cs-hero { grid-template-columns: 1fr; padding-top: 56px; }
+  .cs-order-history-search { grid-template-columns: 1fr; }
+  .cs-order-timeline { grid-template-columns: repeat(5, minmax(70px, 1fr)); overflow-x: auto; }
   .cs-hero-art { height: 320px; }
   .cs-disc { width: 200px; height: 200px; font-size: 100px; }
   .cs-ring { width: 280px; height: 280px; }

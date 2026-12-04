@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 
@@ -12,6 +12,10 @@ function vapidKeyBytes(value: string) {
 
 export default function CustomerAccountMenu({ shopId = "" }: { shopId?: string }) {
   const [user, setUser] = useState<User | null>(null);
+  const [customerProfile, setCustomerProfile] = useState<{ username: string; mobile: string } | null>(null);
+  const [profileUsername, setProfileUsername] = useState("");
+  const [profileMobile, setProfileMobile] = useState("");
+  const [profileLoading, setProfileLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | "unsupported">("default");
@@ -43,6 +47,40 @@ export default function CustomerAccountMenu({ shopId = "" }: { shopId?: string }
   }, []);
 
   useEffect(() => {
+    if (!user || !supabase) {
+      setCustomerProfile(null);
+      setProfileLoading(false);
+      return;
+    }
+    const client = supabase;
+    let active = true;
+    setProfileLoading(true);
+    void (async () => {
+      try {
+        const { data, error } = await client.rpc("get_customer_profile");
+        if (error) throw error;
+        const profile = Array.isArray(data) ? data[0] : data;
+        if (!active) return;
+        const nextProfile = profile && typeof profile.username === "string" && typeof profile.mobile === "string"
+          ? { username: profile.username, mobile: profile.mobile }
+          : null;
+        setCustomerProfile(nextProfile);
+        if (!nextProfile) setOpen(true);
+        setProfileUsername(nextProfile?.username || "");
+        setProfileMobile(nextProfile?.mobile || "");
+      } catch (error) {
+        if (active) {
+          setOpen(true);
+          setMessage(error instanceof Error ? error.message : "Could not load your customer profile.");
+        }
+      } finally {
+        if (active) setProfileLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [user?.id]);
+
+  useEffect(() => {
     setNotificationPermission(typeof window !== "undefined" && "Notification" in window
       ? Notification.permission
       : "unsupported");
@@ -67,6 +105,47 @@ export default function CustomerAccountMenu({ shopId = "" }: { shopId?: string }
     if (error) {
       setBusy(false);
       setMessage(error.message);
+    }
+  };
+
+  const saveCustomerProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!supabase) return;
+    const username = profileUsername.trim().toLowerCase();
+    const mobile = profileMobile.replace(/\D/g, "");
+    if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+      setMessage("Username must be 3–20 characters using letters, numbers or underscores.");
+      return;
+    }
+    if (!/^[6-9][0-9]{9}$/.test(mobile)) {
+      setMessage("Enter a valid 10-digit Indian mobile number.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    try {
+      const { data, error } = await supabase.rpc("save_customer_profile", {
+        p_username: username,
+        p_mobile: mobile,
+      });
+      if (error) {
+        if (error.code === "23505") throw new Error("That username is already taken. Choose another one.");
+        throw error;
+      }
+      const profile = Array.isArray(data) ? data[0] : data;
+      if (!profile || typeof profile.username !== "string" || typeof profile.mobile !== "string") {
+        throw new Error("Profile was saved without a confirmation. Please refresh and check again.");
+      }
+      const savedProfile = { username: profile.username, mobile: profile.mobile };
+      setCustomerProfile(savedProfile);
+      setProfileUsername(savedProfile.username);
+      setProfileMobile(savedProfile.mobile);
+      window.dispatchEvent(new CustomEvent("citysports:customer-profile-updated", { detail: savedProfile }));
+      setMessage("Your profile is ready.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not save your profile.");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -185,6 +264,17 @@ export default function CustomerAccountMenu({ shopId = "" }: { shopId?: string }
       {user ? <>
         <strong>{displayName}</strong>
         {user.email && <small>{user.email}</small>}
+        {profileLoading ? <small>Loading customer profile…</small> : customerProfile ? (
+          <small>@{customerProfile.username} · {customerProfile.mobile}</small>
+        ) : <form className="cs-customer-profile-form" onSubmit={(event) => void saveCustomerProfile(event)}>
+          <strong>Complete your customer profile</strong>
+          <label htmlFor="customer-username">Unique username</label>
+          <input id="customer-username" required minLength={3} maxLength={20} pattern="[A-Za-z0-9_]{3,20}" autoComplete="username" value={profileUsername} onChange={(event) => setProfileUsername(event.target.value)} placeholder="e.g. player_07" />
+          <small>3–20 letters, numbers or underscores.</small>
+          <label htmlFor="customer-mobile">Mobile number</label>
+          <input id="customer-mobile" required inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} autoComplete="tel-national" value={profileMobile} onChange={(event) => setProfileMobile(event.target.value.replace(/\D/g, "").slice(0, 10))} placeholder="10-digit mobile number" />
+          <button type="submit" disabled={busy}>{busy ? "Saving profile…" : "Save profile"}</button>
+        </form>}
         <button type="button" onClick={() => void enableNotifications()} disabled={notificationPermission === "unsupported"}>
           {notificationPermission === "granted" ? "✓ Notifications enabled" : "Enable notifications"}
         </button>

@@ -14,6 +14,27 @@ import { productHref } from "@/lib/product-slug";
 import CustomerAccountMenu from "@/components/CustomerAccountMenu";
 
 type AppliedCoupon = { code: string; discount_amount: number };
+type CustomerOrder = {
+  sale_id: string;
+  bill_no: number;
+  status: string;
+  fulfillment_status: "pending" | "confirmed" | "preparing" | "ready" | "out_for_delivery" | "delivered" | "cancelled";
+  sale_date: string;
+  total: number;
+  delivery_type: "delivery" | "pickup";
+  payment_preference: "cash" | "upi";
+  sale_items: Array<{ product_name: string; quantity: number; unit_price: number }>;
+};
+
+const customerOrderLabels: Record<CustomerOrder["fulfillment_status"], string> = {
+  pending: "Pending",
+  confirmed: "Confirmed",
+  preparing: "Preparing",
+  ready: "Ready",
+  out_for_delivery: "Out for delivery",
+  delivered: "Delivered",
+  cancelled: "Cancelled",
+};
 type DeliveryDetails = {
   address: string;
   area: string;
@@ -61,6 +82,10 @@ export default function CartPage() {
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
+  const [accountUserId, setAccountUserId] = useState("");
+  const [authReady, setAuthReady] = useState(false);
+  const [customerProfileReady, setCustomerProfileReady] = useState(false);
+  const [customerProfileLoading, setCustomerProfileLoading] = useState(false);
   const [deliveryType, setDeliveryType] = useState<"delivery" | "pickup">("delivery");
   const [delivery, setDelivery] = useState<DeliveryDetails>({
     address: "",
@@ -80,18 +105,35 @@ export default function CartPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [customerOrders, setCustomerOrders] = useState<CustomerOrder[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase) {
+      setAuthReady(true);
+      return;
+    }
     const fillName = (sessionUser: User | null) => {
+      setAccountUserId(sessionUser?.id || "");
       const profileName = sessionUser?.user_metadata?.full_name || sessionUser?.user_metadata?.name;
       if (typeof profileName === "string" && profileName.trim()) {
         setName((current) => current || profileName.trim());
       }
+      const profileEmail = sessionUser?.email;
+      if (typeof profileEmail === "string" && profileEmail.trim()) {
+        setEmail((current) => current || profileEmail.trim());
+      }
     };
-    void supabase.auth.getSession().then(({ data }) => fillName(data.session?.user || null));
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => fillName(session?.user || null));
+    void supabase.auth.getSession().then(({ data, error: sessionError }) => {
+      if (sessionError) setError(`Could not check your account session: ${sessionError.message}`);
+      fillName(data.session?.user || null);
+      setAuthReady(true);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      fillName(session?.user || null);
+      setAuthReady(true);
+    });
     return () => listener.subscription.unsubscribe();
   }, []);
 
@@ -109,6 +151,87 @@ export default function CartPage() {
     return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    if (!supabase || !accountUserId) {
+      setCustomerProfileReady(false);
+      setCustomerProfileLoading(false);
+      return;
+    }
+    const client = supabase;
+    let active = true;
+    setCustomerProfileLoading(true);
+    void (async () => {
+      try {
+        const { data, error: profileError } = await client.rpc("get_customer_profile");
+        if (profileError) throw profileError;
+        const profile = Array.isArray(data) ? data[0] : data;
+        if (!active) return;
+        const ready = !!profile && typeof profile.mobile === "string" && typeof profile.username === "string";
+        setCustomerProfileReady(ready);
+        if (ready) setMobile(profile.mobile);
+      } catch (profileError) {
+        if (active) {
+          setCustomerProfileReady(false);
+          setError(`Customer profile could not be loaded: ${profileError instanceof Error ? profileError.message : "unknown error"}`);
+        }
+      } finally {
+        if (active) setCustomerProfileLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [accountUserId]);
+
+  useEffect(() => {
+    const onProfileUpdated = (event: Event) => {
+      const profile = (event as CustomEvent<{ username: string; mobile: string }>).detail;
+      if (!profile || typeof profile.mobile !== "string") return;
+      setMobile(profile.mobile);
+      setCustomerProfileReady(true);
+    };
+    window.addEventListener("citysports:customer-profile-updated", onProfileUpdated);
+    return () => window.removeEventListener("citysports:customer-profile-updated", onProfileUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (!supabase || !store || !accountUserId) {
+      setCustomerOrders([]);
+      return;
+    }
+    const client = supabase;
+    let cancelled = false;
+    let firstLoad = true;
+    let interval: number | undefined;
+    setHistoryLoading(true);
+    const refreshOrders = async () => {
+      try {
+        const { data, error: historyError } = await client.rpc("list_customer_orders", { p_slug: store.slug });
+        if (cancelled) return;
+        if (historyError) {
+          setCustomerOrders([]);
+          setError(`Order history could not be loaded: ${historyError.message}`);
+        } else {
+          setCustomerOrders((data || []) as CustomerOrder[]);
+        }
+      } catch (historyError) {
+        if (!cancelled) setError(`Order history could not be loaded: ${historyError instanceof Error ? historyError.message : "unknown error"}`);
+      } finally {
+        if (firstLoad && !cancelled) {
+          firstLoad = false;
+          setHistoryLoading(false);
+        }
+      }
+    };
+    const timer = window.setTimeout(() => {
+      void refreshOrders();
+      interval = window.setInterval(() => void refreshOrders(), 30_000);
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (interval !== undefined) window.clearInterval(interval);
+    };
+  }, [supabase, store, accountUserId]);
+
   const subtotal = useMemo(() => cart.reduce((sum, item) => {
     const product = products.find((entry) => entry.id === item.product_id);
     return sum + (product ? Number(product.selling_price) * item.quantity : 0);
@@ -117,7 +240,9 @@ export default function CartPage() {
   const taxableSubtotal = Math.max(0, subtotal - discountAmount);
   const gst = store?.gst_enabled ? taxableSubtotal * Number(store.gst_rate) / 100 : 0;
   const total = taxableSubtotal + gst;
-  const canCheckout = cart.length > 0 && cart.every((item) => {
+  const canCheckout = authReady && (!accountUserId || customerProfileReady)
+    && !customerProfileLoading
+    && cart.length > 0 && cart.every((item) => {
     const product = products.find((entry) => entry.id === item.product_id);
     return !!product && item.quantity <= product.stock;
   });
@@ -403,10 +528,76 @@ export default function CartPage() {
               </div>
             </fieldset>
             <button className="cs-place-order" disabled={busy || !canCheckout}>{busy ? "Placing order…" : "Place order"}</button>
+            {accountUserId && !customerProfileReady && <small>
+              {customerProfileLoading ? "Loading your customer profile…" : "Complete your username and mobile profile from the Account menu before placing an order."}
+            </small>}
             <small>The shop will confirm availability and contact you about your order.</small>
           </form>
         </div>
       </> : <div className="cs-cart-empty"><span>🛒</span><p>Your cart is empty.<br /><Link href="/sports">Browse sports</Link> or <Link href="/nutrition">nutrition</Link> products.</p></div>}
+    </section>
+
+    <section className="cs-section cs-order-history-section" aria-labelledby="order-history-title">
+      <div className="cs-section-title"><small>— Your online orders</small><h2 id="order-history-title">Order <span>history &amp; status</span></h2></div>
+      <div className="cs-order-history">
+        {!accountUserId ? (
+          <p className="cs-empty">Sign in to view your order history and live status.</p>
+        ) : historyLoading ? (
+          <p className="cs-empty">Loading your orders…</p>
+        ) : customerOrders.length ? (
+          <div className="cs-order-history-list">
+            {customerOrders.map((order) => (
+              <article className="cs-order-history-card" key={order.sale_id}>
+                <header>
+                  <div>
+                    <strong>Order B{order.bill_no}</strong>
+                    <small>{new Date(order.sale_date).toLocaleString()}</small>
+                  </div>
+                  <span className={`cs-order-status cs-order-status-${order.fulfillment_status}`}>
+                    {customerOrderLabels[order.fulfillment_status] || order.fulfillment_status}
+                  </span>
+                </header>
+                <ol className="cs-order-timeline" aria-label="Order status">
+                  {(["pending", "confirmed", "preparing", "ready", order.delivery_type === "delivery" ? "out_for_delivery" : "delivered", ...(order.delivery_type === "delivery" ? ["delivered"] : [])] as CustomerOrder["fulfillment_status"][])
+                    .filter((status, index, statuses) => statuses.indexOf(status) === index)
+                    .map((status) => {
+                      const allStatuses: CustomerOrder["fulfillment_status"][] = [
+                        "pending", "confirmed", "preparing", "ready",
+                        ...(order.delivery_type === "delivery" ? ["out_for_delivery" as const] : []),
+                        "delivered",
+                      ];
+                      const reached = order.fulfillment_status === "cancelled"
+                        ? false
+                        : allStatuses.indexOf(status) <= allStatuses.indexOf(order.fulfillment_status);
+                      return <li className={reached ? "reached" : ""} key={status}>
+                        <span>{reached ? "✓" : "•"}</span>
+                        <b>{customerOrderLabels[status]}</b>
+                      </li>;
+                    })}
+                  {order.fulfillment_status === "cancelled" && <li className="reached cancelled"><span>×</span><b>Cancelled</b></li>}
+                </ol>
+                <div className="cs-order-history-details">
+                  <div>
+                    <span>{order.delivery_type === "delivery" ? "Home delivery" : "Store pickup"}</span>
+                    <span>{order.payment_preference === "upi" ? "UPI preference" : "Cash preference"}</span>
+                  </div>
+                  <strong>{money(Number(order.total))}</strong>
+                </div>
+                <ul className="cs-order-history-items">
+                  {order.sale_items.map((item, index) => (
+                    <li key={`${item.product_name}-${index}`}>
+                      <span>{item.product_name} × {item.quantity}</span>
+                      <b>{money(Number(item.unit_price) * Number(item.quantity))}</b>
+                    </li>
+                  ))}
+                </ul>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="cs-empty">No orders found for this account yet.</p>
+        )}
+      </div>
     </section>
 
     {recommendedProducts.length > 0 && <section className="cs-section cs-cart-recommendations" aria-labelledby="cart-recommendations-title">
