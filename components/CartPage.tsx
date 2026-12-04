@@ -12,6 +12,7 @@ import InstallAppButton from "@/components/InstallAppButton";
 import { loadMarketplaceCatalog, money, productLabel, type Product, type Store } from "@/lib/marketplace";
 import { productHref } from "@/lib/product-slug";
 import CustomerAccountMenu from "@/components/CustomerAccountMenu";
+import HeaderLocation from "@/components/HeaderLocation";
 
 type AppliedCoupon = { code: string; discount_amount: number };
 type CustomerOrder = {
@@ -438,7 +439,10 @@ export default function CartPage() {
     <div className="cs-ambient" aria-hidden="true"><span className="cs-blob cs-blob-one" /><span className="cs-blob cs-blob-two" /><span className="cs-blob cs-blob-three" /></div>
     <header className="cs-header">
       <div className="cs-nav">
-        <Link className="cs-logo" href="/"><span className="cs-logo-mark">🏆</span><b>CITY <em>SPORTS</em></b></Link>
+        <div className="cs-brand-block">
+          <Link className="cs-logo" href="/"><span className="cs-logo-mark">🏆</span><b>CITY <em>SPORTS</em></b></Link>
+          <HeaderLocation />
+        </div>
         <nav className="cs-nav-links" aria-label="Main navigation">
           <Link href="/sports">Sports</Link><Link href="/nutrition">Nutrition</Link><a href="#wishlist">Wishlist ({wishlist.length})</a><Link href="/#location">Location</Link>
         </nav>
@@ -660,7 +664,7 @@ export default function CartPage() {
       <nav className="cs-legal-links" aria-label="Legal and company links">
         <Link href="/terms">Terms of use</Link><Link href="/privacy">Privacy</Link><Link href="/legal">Legal notice</Link><Link href="/company">Company</Link>
       </nav>
-      <small>© {new Date().getFullYear()} City Sports. All rights reserved.</small>
+      <small>© {new Date().getFullYear()} City Sports. All rights reserved. · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">Map data © OpenStreetMap contributors</a></small>
     </footer>
   </main>;
 }

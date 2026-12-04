@@ -65,7 +65,7 @@ export async function POST(request: Request) {
   const result = await sendWebPushNotifications(admin, subscriptions || [], {
     title: "New City Sports order",
     body: `${sale.customer_name || "A customer"} placed an online order.`,
-    url: "/admin",
+    url: "/admin?inbox=orders",
     tag: `order-${sale.id}`,
   });
   return NextResponse.json({ notified: result.sent > 0, configured: result.configured });

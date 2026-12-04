@@ -43,6 +43,10 @@ type Review = {
   id: string; product_id: string; rating: number; name: string; comment: string | null;
   status: "pending" | "approved" | "hidden"; created_at: string; product?: { name: string; shop_id: string } | null;
 };
+type AdminNotification = {
+  id: string; title: string; body: string; notification_type: string; sale_id: string | null;
+  target_url: string; created_at: string; read_at: string | null;
+};
 type Coupon = {
   id: string; shop_id: string; code: string; discount_type: "percent" | "fixed"; discount_value: number;
   minimum_subtotal: number; maximum_discount: number | null; expires_at: string | null;
@@ -155,7 +159,7 @@ async function compressAdminProductImage(file: File): Promise<File> {
   return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".webp", { type: "image/webp" });
 }
 const navItems = [
-  ["dash", "Dashboard"], ["inv", "Inventory"], ["orders", "Online orders"], ["photos", "Bulk photos"], ["sell", "Billing"], ["sales", "Counter sales"],
+  ["dash", "Dashboard"], ["inbox", "Inbox"], ["inv", "Inventory"], ["orders", "Online orders"], ["photos", "Bulk photos"], ["sell", "Billing"], ["sales", "Counter sales"],
   ["buy", "Purchases"], ["stock", "Stock adjustments"], ["customers", "Customers"], ["reviews", "Reviews"],
   ["suppliers", "Suppliers"], ["expenses", "Expenses"], ["reports", "Reports"], ["settings", "Settings"],
 ] as const;
@@ -184,6 +188,8 @@ export default function Home() {
   const [onlineOrders, setOnlineOrders] = useState<OnlineOrder[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [orderFilter, setOrderFilter] = useState<"open" | "all">("open");
+  const [adminNotifications, setAdminNotifications] = useState<AdminNotification[]>([]);
+  const [inboxError, setInboxError] = useState("");
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
@@ -280,6 +286,17 @@ export default function Home() {
     }
   }, [shop]);
 
+  const loadAdminNotifications = useCallback(async () => {
+    if (!shop || !supabase) return;
+    const { data, error: loadError } = await getSupabase().rpc("list_admin_notifications", { p_shop_id: shop.id });
+    if (loadError) {
+      setInboxError(message(loadError));
+      throw loadError;
+    }
+    setAdminNotifications((data || []) as AdminNotification[]);
+    setInboxError("");
+  }, [shop?.id]);
+
   const loadCoupons = useCallback(async () => {
     if (!shop || role !== "owner") return;
     const { data, error: loadError } = await getSupabase().from("store_coupons")
@@ -331,6 +348,10 @@ export default function Home() {
   }, [loadWorkspace]);
 
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("inbox") === "orders") setTab("inbox");
+  }, []);
+
+  useEffect(() => {
     if (!shop) return;
     refresh().catch((e) => setError(message(e)));
   }, [shop, refresh]);
@@ -341,6 +362,24 @@ export default function Home() {
       setError(`Online orders could not be loaded. Apply migration 021 if it has not been installed. ${message(loadError)}`);
     });
   }, [shop, tab, loadOnlineOrders]);
+
+  useEffect(() => {
+    if (!shop) {
+      setAdminNotifications([]);
+      return;
+    }
+    let active = true;
+    const refreshInbox = async () => {
+      try {
+        await loadAdminNotifications();
+      } catch {
+        if (active && tab === "inbox") setInboxError("Inbox notifications could not be loaded.");
+      }
+    };
+    void refreshInbox();
+    const timer = window.setInterval(() => void refreshInbox(), 15000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [shop?.id, tab, loadAdminNotifications]);
 
   useEffect(() => {
     if (!shop || role !== "owner" || tab !== "settings") return;
@@ -377,13 +416,32 @@ export default function Home() {
         headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ saleId, status }),
       });
-      const result = await response.json() as { error?: string; notified?: boolean; configured?: boolean };
+      const result = await response.json() as { error?: string; notified?: boolean; configured?: boolean; inAppNotified?: boolean; duplicate?: boolean };
       if (!response.ok) throw new Error(result.error || "Push notification could not be sent.");
-      if (!result.configured) setError("Order status saved. Customer push notifications need VAPID keys configured.");
-      else if (!result.notified) setError("Order status saved, but this customer has no active push subscription.");
+      if (result.duplicate) return;
+      if (!result.configured) setError(`Order status saved${result.inAppNotified ? " and the in-app alert was added" : ""}. Customer push notifications need VAPID keys configured.`);
+      else if (!result.notified) setError(`Order status saved${result.inAppNotified ? " and the in-app alert was added" : ""}, but this customer has no active push subscription.`);
     } catch (notifyError) {
-      setError(`Order status saved, but customer notification failed: ${message(notifyError)}`);
+      setError(`Order status saved and the in-app alert is available, but customer push delivery failed: ${message(notifyError)}`);
     }
+  }
+  async function sendCustomerNotification(order: OnlineOrder) {
+    const notificationMessage = prompt(`Send a message to the customer for order B${order.bill_no} (up to 300 characters):`);
+    if (!notificationMessage?.trim()) return;
+    await action(async () => {
+      const { data: { session }, error: sessionError } = await getSupabase().auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!session) throw new Error("Sign in again.");
+      const response = await fetch("/api/push/admin-message", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ saleId: order.id, message: notificationMessage.trim() }),
+      });
+      const result = await response.json() as { error?: string; inAppNotified?: boolean; notified?: boolean; configured?: boolean };
+      if (!response.ok) throw new Error(result.error || "Customer notification could not be sent.");
+      if (!result.configured) setError("In-app message sent. Browser push needs VAPID keys configured.");
+      else if (!result.notified) setError("In-app message sent, but this customer has no active push subscription.");
+    }, "Customer notification sent.");
   }
   async function moderateReview(id: string, operation: "approve" | "hide" | "delete") {
     await action(async () => {
@@ -1014,6 +1072,27 @@ export default function Home() {
       <div className="card"><h2>Low stock alert ({lowProducts.length})</h2>{table(["Product", "Category", "Stock", "Alert"], lowProducts.map((p) => [productLabel(p), p.category, <span className={`tag ${p.stock ? "low" : "out"}`}>{p.stock}</span>, p.low_stock_at]))}</div>
       <div className="card"><h2>Recent sales and online orders</h2>{table(["Bill", "Date", "Customer", "Channel", "Coupon", "Total", "Due"], sales.slice(0, 8).map((s) => [`B${s.bill_no}`, new Date(s.sale_date).toLocaleString(), s.customer_name || "Walk-in", s.source === "online" ? "Online" : "Counter", s.coupon_code ? `${s.coupon_code} (−${money(Number(s.coupon_discount))})` : "—", money(Number(s.total)), money(Math.max(0, Number(s.total) - paymentTotal(s)))]))}</div>
     </>;
+  } else if (tab === "inbox") {
+    const unread = adminNotifications.filter((notification) => !notification.read_at).length;
+    content = <div className="card"><h2>Inbox {unread > 0 && <span className="tag low">{unread} new</span>}</h2>
+      <p className="muted">New online orders are added here automatically for shop members.</p>
+      {inboxError ? <p className="error">{inboxError}</p> : adminNotifications.length ? <div className="cs-admin-inbox">
+        {adminNotifications.map((notification) => <article key={notification.id} className={`cs-admin-inbox-item${notification.read_at ? "" : " unread"}`}>
+          <div><strong>{notification.title}</strong><small>{new Date(notification.created_at).toLocaleString()}</small></div>
+          <p>{notification.body}</p>
+          {notification.sale_id && <button className="btn alt small" onClick={() => void action(async () => {
+            if (!notification.read_at) {
+              const { error: readError } = await getSupabase().rpc("mark_app_notification_read", { p_notification_id: notification.id });
+              if (readError) throw readError;
+              setAdminNotifications((current) => current.map((item) => item.id === notification.id
+                ? { ...item, read_at: new Date().toISOString() }
+                : item));
+            }
+            setTab("orders");
+          }, "Opening online orders.")}>Open order</button>}
+        </article>)}
+      </div> : <p className="muted">No new order notifications.</p>}
+    </div>;
   } else if (tab === "inv") {
     content = <>
       {role === "owner" && <div className="card"><h2>Update existing products from stock list</h2>
@@ -1175,6 +1254,7 @@ export default function Home() {
               }, "Order cancelled.");
             }}>Cancel order</button>}
             {order.fulfillment_status === "delivered" && dueAmount > 0 && <button className="btn alt small" disabled={busy} onClick={() => void receivePayment(order)}>Record payment</button>}
+            <button className="btn alt small" disabled={busy} onClick={() => void sendCustomerNotification(order)}>Send customer notification</button>
             {order.mobile && <a className="btn alt small" href={`https://wa.me/91${encodeURIComponent(order.mobile)}?text=${encodeURIComponent(customerMessage)}`} target="_blank" rel="noreferrer">Message customer</a>}
           </footer>
         </article>;
@@ -1434,7 +1514,7 @@ export default function Home() {
 
   return <>
     <header><div><h1>🏅 {shop.name}</h1><small>Inventory &amp; Accounts · {role}</small></div><span className="muted">{user.email}</span><div className="actions">{role === "owner" && <button className="btn alt small" onClick={() => setTab("reviews")}>Reviews <span className="tag">{reviews.filter((review) => review.status === "pending").length}</span></button>}<a className="btn alt small" href="/">Marketplace</a><button className="btn alt small" onClick={() => void action(sync)}>Refresh</button><button className="btn alt small" onClick={() => void logout()}>Sign out</button></div></header>
-    <nav>{navItems.filter(([key]) => role === "owner" || ["dash", "inv", "orders", "sell", "sales", "customers"].includes(key)).map(([key, title]) => <button key={key} className={tab === key ? "active" : ""} onClick={() => { setTab(key); setError(""); setNotice(""); }}>{title}{key === "orders" && onlineOrders.filter((order) => order.fulfillment_status === "pending").length > 0 && <span className="tag low">{onlineOrders.filter((order) => order.fulfillment_status === "pending").length}</span>}</button>)}</nav>
+    <nav>{navItems.filter(([key]) => role === "owner" || ["dash", "inbox", "inv", "orders", "sell", "sales", "customers"].includes(key)).map(([key, title]) => <button key={key} className={tab === key ? "active" : ""} onClick={() => { setTab(key); setError(""); setNotice(""); }}>{title}{key === "inbox" && adminNotifications.filter((notification) => !notification.read_at).length > 0 && <span className="tag low">{adminNotifications.filter((notification) => !notification.read_at).length}</span>}{key === "orders" && onlineOrders.filter((order) => order.fulfillment_status === "pending").length > 0 && <span className="tag low">{onlineOrders.filter((order) => order.fulfillment_status === "pending").length}</span>}</button>)}</nav>
     <main>{error && <div className="error notice">{error}</div>}{notice && <div className="success notice">{notice}</div>}{content}</main>
   </>;
 }

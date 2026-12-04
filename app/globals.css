@@ -409,6 +409,15 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
   color: var(--cream);
   text-decoration: none;
 }
+.cs-brand-block { display: grid; min-width: 0; gap: 7px; }
+.cs-header-location-wrap { display: flex; min-width: 0; max-width: 280px; align-items: center; flex-wrap: wrap; gap: 3px 6px; }
+.cs-header-location { display: flex; min-width: 0; max-width: 230px; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: var(--red-hot); cursor: pointer; text-align: left; }
+.cs-header-location:disabled { cursor: wait; opacity: .75; }
+.cs-header-location-copy { display: grid; min-width: 0; gap: 1px; }
+.cs-header-location-copy small { color: var(--muted); font: 700 9px/1.1 Arial, sans-serif; letter-spacing: .8px; text-transform: uppercase; }
+.cs-header-location-copy > span { overflow: hidden; max-width: 180px; color: var(--cream); font: 600 12px/1.2 Arial, sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.cs-header-location-chevron { color: var(--cream); font-size: 15px; line-height: 1; }
+.cs-header-location-error { flex-basis: 100%; margin-left: 20px; color: var(--red-hot); font-size: 10px; }
 .cs-logo-mark {
   width: 44px;
   height: 44px;
@@ -1024,6 +1033,8 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
 .cs-footer > b { color: var(--white); font: 30px "Bebas Neue", Impact, sans-serif; letter-spacing: 4px; text-transform: uppercase; }
 .cs-footer p { margin: 8px 0 16px; color: var(--muted); }
 .cs-footer small { display: block; padding-top: 16px; border-top: 1px solid var(--line); font: 500 13px "Barlow Condensed", sans-serif; letter-spacing: 2px; }
+.cs-footer small a { color: var(--muted); text-decoration: none; }
+.cs-footer small a:hover { color: var(--cream); }
 .cs-legal-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px 22px; margin: 0 0 18px; }
 .cs-legal-links a { color: var(--cream); font: 600 13px "Barlow Condensed", sans-serif; letter-spacing: .8px; text-decoration: none; text-transform: uppercase; }
 .cs-legal-links a:hover { color: var(--red-hot); }
@@ -1168,25 +1179,44 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
 .cs-place-order:disabled { opacity: .6; cursor: wait; }
 .cs-cart-footer > small { display: block; margin-top: 8px; color: var(--muted); font-size: 11px; text-align: center; }
 .cs-header-actions { position: relative; display: flex; flex: none; align-items: center; gap: 8px; }
-.cs-header-actions .cs-header-search {
+.cs-nav > .cs-header-search {
   width: 210px;
   min-width: 210px;
   min-height: 42px;
   padding: 8px 12px;
 }
-.cs-install-app { position: relative; }
+.cs-install-app { order: 4; position: relative; }
 .cs-install-button { min-height: 42px; padding: 8px 12px; border: 1px solid var(--red); color: var(--white); background: transparent; cursor: pointer; font: 700 13px "Barlow Condensed", sans-serif; letter-spacing: .7px; text-transform: uppercase; }
 .cs-install-button:hover { background: var(--red); }
 .cs-install-button > span { margin-right: 4px; color: var(--red-hot); font-size: 17px; }
 .cs-install-button:hover > span { color: var(--white); }
 .cs-install-message { position: absolute; top: calc(100% + 8px); right: 0; z-index: 60; width: min(250px, 80vw); padding: 10px 12px; border: 1px solid var(--line); background: var(--panel); color: var(--cream); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
-.cs-profile-button { display: inline-flex; min-height: 42px; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--white); cursor: pointer; font: 700 13px "Barlow Condensed", sans-serif; letter-spacing: .7px; }
+.cs-profile-button { order: 3; display: inline-flex; min-height: 42px; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--white); cursor: pointer; font: 700 13px "Barlow Condensed", sans-serif; letter-spacing: .7px; }
 .cs-location-reminder { position: absolute; top: calc(100% + 8px); right: 0; z-index: 65; display: flex; width: min(360px, 90vw); align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--red); background: var(--panel); color: var(--cream); box-shadow: 0 12px 32px rgba(0,0,0,.5); font-size: 12px; }
 .cs-location-reminder span { flex: 1; }
 .cs-location-reminder button { flex: none; min-height: 32px; border: 1px solid var(--line); padding: 5px 8px; color: var(--white); background: var(--panel2); cursor: pointer; font-size: 11px; }
 .cs-location-reminder button:last-child { padding: 2px 8px; font-size: 18px; }
 .cs-profile-button img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; }
 .cs-profile-button > span:first-child { display: grid; width: 26px; height: 26px; place-items: center; border-radius: 50%; background: var(--panel2); font-size: 18px; }
+.cs-account { display: contents; }
+.cs-notification-button { order: 1; position: relative; display: grid; width: 42px; min-height: 42px; place-items: center; border: 1px solid var(--red); border-radius: 50%; background: var(--panel); color: var(--red-hot); cursor: pointer; }
+.cs-notification-button:hover { background: rgba(215,25,32,.12); }
+.cs-notification-count { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--red); color: #fff; font: 700 10px/18px Arial, sans-serif; }
+.cs-notification-panel { position: absolute; top: calc(100% + 10px); right: 0; z-index: 101; width: min(360px, calc(100vw - 28px)); max-height: min(70vh, 500px); overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: #17171c; color: var(--white); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+.cs-notification-panel > header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.cs-notification-panel > header button { width: 30px; height: 30px; border: 0; background: transparent; color: var(--white); cursor: pointer; font-size: 22px; }
+.cs-notification-panel > p { margin: 0; padding: 16px; color: var(--muted); font-size: 13px; }
+.cs-notification-list { max-height: calc(min(70vh, 500px) - 54px); overflow-y: auto; }
+.cs-notification-item { display: grid; width: 100%; gap: 5px; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--white); cursor: pointer; text-align: left; }
+.cs-notification-item.unread { background: rgba(232,44,53,.1); }
+.cs-notification-item span { color: var(--cream); font-size: 13px; }
+.cs-notification-item small { color: var(--muted); font-size: 11px; }
+.cs-admin-inbox { display: grid; gap: 10px; }
+.cs-admin-inbox-item { padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); }
+.cs-admin-inbox-item.unread { border-color: var(--red); }
+.cs-admin-inbox-item > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cs-admin-inbox-item small { color: var(--muted); }
+.cs-admin-inbox-item p { margin: 8px 0 12px; }
 .cs-account-menu { position: absolute; top: calc(100% + 10px); right: 0; z-index: 100; display: grid; width: min(300px, calc(100vw - 28px)); gap: 9px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: #17171c; color: var(--white); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
 .cs-account-menu strong { overflow-wrap: anywhere; }
 .cs-customer-profile-form { display: grid; gap: 7px; padding: 10px; border: 1px solid var(--line); background: var(--panel); }
@@ -1196,7 +1226,7 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
 .cs-account-menu small { color: var(--muted); overflow-wrap: anywhere; }
 .cs-account-menu button, .cs-account-menu a { min-height: 40px; display: flex; align-items: center; justify-content: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); color: var(--white); cursor: pointer; font-size: 13px; font-weight: 700; text-align: center; text-decoration: none; }
 .cs-account-menu button:disabled { opacity: .6; cursor: default; }
-.cs-header-cart { min-width: 48px; min-height: 42px; justify-content: center; border-radius: 999px; padding: 8px 12px; }
+.cs-header-cart { order: 2; min-width: 48px; min-height: 42px; justify-content: center; border-radius: 999px; padding: 8px 12px; }
 .cs-modal-backdrop { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.75); }
 .cs-add-product-modal { display: grid; gap: 12px; width: min(460px, 100%); max-height: min(90vh, 760px); overflow: auto; padding: 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); color: var(--white); box-shadow: 0 24px 80px rgba(0,0,0,.5); }
 .cs-modal-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
@@ -1256,20 +1286,21 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
 }
 @media (max-width: 1100px) {
   .cs-nav { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px 12px; }
-  .cs-logo { grid-column: 1; grid-row: 1; min-width: 0; }
+  .cs-brand-block { grid-column: 1; grid-row: 1; min-width: 0; }
+  .cs-logo { min-width: 0; }
   .cs-header-actions { grid-column: 2; grid-row: 1; justify-self: end; margin: 0; flex-wrap: nowrap; }
-  .city-sports nav.cs-nav-links { grid-column: 1 / -1; grid-row: 2; width: 100%; gap: 22px; overflow-x: auto; padding: 6px 0 4px; scrollbar-width: none; }
+  .city-sports .cs-nav > input.cs-header-search { grid-column: 1 / -1; grid-row: 2; width: 100%; min-width: 0; }
+  .city-sports nav.cs-nav-links { grid-column: 1 / -1; grid-row: 3; width: 100%; gap: 22px; overflow-x: auto; padding: 6px 0 4px; scrollbar-width: none; }
+  .cart-page .cs-nav > .cs-nav-links { grid-column: 1 / -1; grid-row: 2; }
   .cs-nav-links::-webkit-scrollbar { display: none; }
   .cs-nav-links a { flex: none; white-space: nowrap; }
 }
 @media (max-width: 600px) {
-  .cs-nav { padding: 10px 14px 8px; }
-  .cs-header-actions { gap: 6px; }
-  .cs-header-actions .cs-header-search {
-    width: 140px;
-    min-width: 140px;
-    min-height: 42px;
-  }
+  .cs-nav { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 14px 8px; }
+  .cs-header-actions { grid-column: 2; grid-row: 1; gap: 4px; }
+  .city-sports .cs-nav > input.cs-header-search { grid-column: 1 / -1; grid-row: 2; width: 100%; min-width: 0; }
+  .city-sports nav.cs-nav-links { grid-column: 1 / -1; grid-row: 3; }
+  .cart-page .cs-nav > .cs-nav-links { grid-row: 2; }
   .cs-install-button { display: grid; width: 42px; min-height: 42px; place-items: center; padding: 0; }
   .cs-install-button > span:first-child { margin: 0; }
   .cs-install-label { display: none; }
@@ -1294,7 +1325,8 @@ label { font-size: 12px; color: var(--mut); display: block; margin-bottom: 3px; 
 @media (max-width: 380px) {
   .cs-nav { gap: 8px; padding-right: 10px; padding-left: 10px; }
   .cs-logo { gap: 7px; }
-  .cs-logo b { font-size: 21px; letter-spacing: 1px; }
+  .cs-install-app { display: none; }
+  .cs-logo b { font-size: 18px; letter-spacing: .5px; }
   .cs-logo-mark { width: 32px; height: 32px; font-size: 18px; }
   .cs-shop, .cs-section { padding: 44px 16px 60px; }
   .cs-section { padding-top: 0; }

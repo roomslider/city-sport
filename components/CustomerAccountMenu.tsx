@@ -1,8 +1,19 @@
 "use client";
 
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
+
+type CustomerNotification = {
+  id: string;
+  title: string;
+  body: string;
+  notification_type: string;
+  sale_id: string | null;
+  target_url: string;
+  created_at: string;
+  read_at: string | null;
+};
 
 function vapidKeyBytes(value: string) {
   const padding = "=".repeat((4 - value.length % 4) % 4);
@@ -17,6 +28,9 @@ export default function CustomerAccountMenu({ shopId = "" }: { shopId?: string }
   const [profileMobile, setProfileMobile] = useState("");
   const [profileLoading, setProfileLoading] = useState(false);
   const [open, setOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notifications, setNotifications] = useState<CustomerNotification[]>([]);
+  const [notificationsError, setNotificationsError] = useState("");
   const [message, setMessage] = useState("");
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | "unsupported">("default");
   const [directionsUrl, setDirectionsUrl] = useState("");
@@ -45,6 +59,43 @@ export default function CustomerAccountMenu({ shopId = "" }: { shopId?: string }
       listener.subscription.unsubscribe();
     };
   }, []);
+
+  const loadNotifications = useCallback(async () => {
+    if (!user || !supabase) {
+      setNotifications([]);
+      return;
+    }
+    const { data, error } = await supabase.rpc("list_customer_notifications");
+    if (error) throw error;
+    setNotifications((data || []) as CustomerNotification[]);
+    setNotificationsError("");
+  }, [user?.id]);
+
+  useEffect(() => {
+    const client = supabase;
+    if (!user || !client) {
+      setNotifications([]);
+      setNotificationsOpen(false);
+      setNotificationsError("");
+      return;
+    }
+    let active = true;
+    const refresh = async () => {
+      try {
+        const { data, error } = await client.rpc("list_customer_notifications");
+        if (error) throw error;
+        if (active) {
+          setNotifications((data || []) as CustomerNotification[]);
+          setNotificationsError("");
+        }
+      } catch (error) {
+        if (active) setNotificationsError(error instanceof Error ? error.message : "Notifications could not be loaded.");
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 20000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [user?.id]);
 
   useEffect(() => {
     if (!user || !supabase) {
@@ -243,6 +294,22 @@ export default function CustomerAccountMenu({ shopId = "" }: { shopId?: string }
 
   const displayName = user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email;
   const avatar = user?.user_metadata?.avatar_url || user?.user_metadata?.picture;
+  const unreadNotifications = notifications.filter((notification) => !notification.read_at).length;
+
+  const openCustomerNotification = async (notification: CustomerNotification) => {
+    if (!notification.read_at && supabase) {
+      const { error } = await supabase.rpc("mark_app_notification_read", { p_notification_id: notification.id });
+      if (error) {
+        setNotificationsError(error.message);
+        return;
+      }
+      setNotifications((current) => current.map((item) => item.id === notification.id
+        ? { ...item, read_at: new Date().toISOString() }
+        : item));
+    }
+    setNotificationsOpen(false);
+    window.location.assign(notification.target_url);
+  };
 
   return <div className="cs-account">
     {locationReminder && <div className="cs-location-reminder" role="status">
@@ -255,11 +322,43 @@ export default function CustomerAccountMenu({ shopId = "" }: { shopId?: string }
       className="cs-profile-button"
       aria-label={user ? `Account: ${displayName}` : "Open account menu"}
       aria-expanded={open}
-      onClick={() => { setOpen((value) => !value); setMessage(""); }}
+      onClick={() => { setOpen((value) => !value); setNotificationsOpen(false); setMessage(""); }}
     >
       {avatar ? <img src={String(avatar)} alt="" /> : <span aria-hidden="true">♙</span>}
       <span className="cs-profile-label">{user ? "Profile" : "Account"}</span>
     </button>
+    <button
+      type="button"
+      className="cs-notification-button"
+      aria-label={user ? `Notifications${unreadNotifications ? `, ${unreadNotifications} unread` : ""}` : "Sign in to view notifications"}
+      aria-expanded={notificationsOpen}
+      onClick={() => {
+        setNotificationsOpen((value) => !value);
+        setOpen(false);
+        if (user) void loadNotifications().catch((error: unknown) => setNotificationsError(error instanceof Error ? error.message : "Notifications could not be loaded."));
+      }}
+    >
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none">
+        <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M10 21h4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+      {unreadNotifications > 0 && <span className="cs-notification-count">{unreadNotifications > 99 ? "99+" : unreadNotifications}</span>}
+    </button>
+    {notificationsOpen && <section className="cs-notification-panel" aria-label="Notifications">
+      <header><strong>Notifications</strong><button type="button" aria-label="Close notifications" onClick={() => setNotificationsOpen(false)}>×</button></header>
+      {!user ? <p>Sign in to see order updates.</p> : notificationsError ? <p role="alert">{notificationsError}</p> : notifications.length ? (
+        <div className="cs-notification-list">{notifications.map((notification) => <button
+          type="button"
+          key={notification.id}
+          className={`cs-notification-item${notification.read_at ? "" : " unread"}`}
+          onClick={() => void openCustomerNotification(notification)}
+        >
+          <strong>{notification.title}</strong>
+          <span>{notification.body}</span>
+          <small>{new Date(notification.created_at).toLocaleString()}</small>
+        </button>)}</div>
+      ) : <p>No notifications yet.</p>}
+    </section>}
     {open && <div className="cs-account-menu">
       {user ? <>
         <strong>{displayName}</strong>

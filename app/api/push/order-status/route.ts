@@ -45,7 +45,7 @@ export async function POST(request: Request) {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
   });
   const { data: sale, error: saleError } = await admin.from("sales")
-    .select("id,shop_id,source,status,fulfillment_status,delivery_type")
+    .select("id,shop_id,source,status,fulfillment_status,delivery_type,customer_user_id")
     .eq("id", body.saleId).maybeSingle();
   if (saleError) return NextResponse.json({ error: saleError.message }, { status: 500 });
   if (!sale || sale.source !== "online" || sale.fulfillment_status !== status
@@ -60,7 +60,9 @@ export async function POST(request: Request) {
   const eventType = `order_${status}`;
   const { error: eventError } = await admin.from("web_push_events")
     .insert({ sale_id: sale.id, event_type: eventType });
-  if (eventError?.code === "23505") return NextResponse.json({ notified: false, duplicate: true });
+  if (eventError?.code === "23505") {
+    return NextResponse.json({ notified: false, inAppNotified: Boolean(sale.customer_user_id), duplicate: true });
+  }
   if (eventError) return NextResponse.json({ error: eventError.message }, { status: 500 });
 
   const { data: rows, error: subscriptionsError } = await admin.from("web_push_order_subscriptions")
@@ -84,8 +86,12 @@ export async function POST(request: Request) {
             : status === "delivered"
               ? sale.delivery_type === "pickup" ? "Your order has been collected. Thank you!" : "Your City Sports order has been delivered."
               : "City Sports could not fulfill your order. Please contact the shop.",
-    url: "/",
-    tag: `order-${sale.id}`,
+    url: "/cart",
+    tag: `order-${sale.id}-${status}`,
   });
-  return NextResponse.json({ notified: result.sent > 0, configured: result.configured });
+  return NextResponse.json({
+    notified: result.sent > 0,
+    configured: result.configured,
+    inAppNotified: Boolean(sale.customer_user_id),
+  });
 }

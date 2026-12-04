@@ -23,6 +23,7 @@ import { productHref } from "@/lib/product-slug";
 import { catalogFacetLabels, facetKey, facetSlug } from "@/lib/catalog-facets";
 import { supabase } from "@/lib/supabase";
 import CustomerAccountMenu from "@/components/CustomerAccountMenu";
+import HeaderLocation from "@/components/HeaderLocation";
 
 const AdminProductControls = dynamic(() => import("@/components/AdminProductControls"), { ssr: false });
 const AdminSortableGrid = dynamic(() => import("@/components/AdminSortableGrid"), { ssr: false });
@@ -770,21 +771,24 @@ export default function Marketplace({
     {toast && <button type="button" className="cs-toast" onClick={() => setToast("")}>{toast}</button>}
     <header className="cs-header">
       <div className="cs-nav">
-        <a className="cs-logo" href="#top"><span className="cs-logo-mark">🏆</span><b>CITY <em>SPORTS</em></b></a>
+        <div className="cs-brand-block">
+          <a className="cs-logo" href="#top"><span className="cs-logo-mark">🏆</span><b>CITY <em>SPORTS</em></b></a>
+          <HeaderLocation />
+        </div>
         <nav className="cs-nav-links" aria-label="Main navigation">
           <Link href="/sports" className={section === "sports" ? "active" : ""}>Sports</Link>
           <Link href="/nutrition" className={section === "nutrition" ? "active" : ""}>Nutrition</Link>
         </nav>
+        {section && !loading && <input
+          className="cs-search cs-header-search"
+          aria-label={`Search ${section} products`}
+          placeholder={`🔍 ${section === "nutrition" ? "Nutrition" : "Sports"} search`}
+          value={search}
+          onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+        />}
         <div className="cs-header-actions">
-          {section && !loading && <input
-            className="cs-search cs-header-search"
-            aria-label={`Search ${section} products`}
-            placeholder={`🔍 ${section === "nutrition" ? "Nutrition" : "Sports"} search`}
-            value={search}
-            onChange={(event) => { setSearch(event.target.value); setPage(1); }}
-          />}
-          <Link className="cs-header-cart" href="/cart" aria-label={`Open cart, ${itemCount} items`}>🛒 <span>{itemCount}</span></Link>
           <CustomerAccountMenu shopId={store?.id || ""} />
+          <Link className="cs-header-cart" href="/cart" aria-label={`Open cart, ${itemCount} items`}>🛒 <span>{itemCount}</span></Link>
         </div>
       </div>
     </header>
@@ -1031,7 +1035,7 @@ export default function Marketplace({
       <nav className="cs-legal-links" aria-label="Legal and company links">
         <Link href="/terms">Terms of use</Link><Link href="/privacy">Privacy</Link><Link href="/legal">Legal notice</Link><Link href="/company">Company</Link>
       </nav>
-      <small>© {new Date().getFullYear()} City Sports. All rights reserved.</small>
+      <small>© {new Date().getFullYear()} City Sports. All rights reserved. · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">Map data © OpenStreetMap contributors</a></small>
     </footer>
 
   </main>;
