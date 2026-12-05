@@ -13,6 +13,7 @@ import { loadMarketplaceCatalog, money, productLabel, type Product, type Store }
 import { productHref } from "@/lib/product-slug";
 import CustomerAccountMenu from "@/components/CustomerAccountMenu";
 import HeaderLocation from "@/components/HeaderLocation";
+import { authRedirectUrl } from "@/lib/auth-url";
 
 type AppliedCoupon = { code: string; discount_amount: number };
 type CustomerOrder = {
@@ -105,6 +106,7 @@ export default function CartPage() {
   const [couponMessage, setCouponMessage] = useState("");
   const [couponBusy, setCouponBusy] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [signInBusy, setSignInBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [customerOrders, setCustomerOrders] = useState<CustomerOrder[]>([]);
@@ -248,6 +250,23 @@ export default function CartPage() {
     const product = products.find((entry) => entry.id === item.product_id);
     return !!product && item.quantity <= product.stock;
   });
+
+  const signInForCheckout = async () => {
+    if (!supabase) {
+      setError("Sign-in is unavailable right now.");
+      return;
+    }
+    setSignInBusy(true);
+    setError("");
+    const { error: signInError } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: authRedirectUrl("/cart") },
+    });
+    if (signInError) {
+      setSignInBusy(false);
+      setError(signInError.message);
+    }
+  };
   const recommendedProducts = useMemo(() => {
     const cartFamilies = new Set(cart.map((item) =>
       products.find((product) => product.id === item.product_id)?.product_id || item.product_id));
@@ -538,8 +557,16 @@ export default function CartPage() {
                 <div className="cs-checkout-wide"><label htmlFor="payment-preference">Preferred payment</label><select id="payment-preference" value={paymentPreference} onChange={(event) => setPaymentPreference(event.target.value === "upi" ? "upi" : "cash")}><option value="cash">Cash on delivery / at pickup</option><option value="upi">UPI directly to the shop</option></select><small>Payment is arranged with the shop; no online payment is taken here.</small></div>
               </div>
             </fieldset>
-            <button className="cs-place-order" disabled={busy || !canCheckout}>{busy ? "Placing order…" : "Place order"}</button>
-            {authReady && !accountUserId && <small>Sign in from the Account menu to place an order.</small>}
+            {authReady && !accountUserId ? (
+              <button className="cs-place-order" type="button" disabled={signInBusy || !supabase} onClick={() => void signInForCheckout()}>
+                {signInBusy ? "Opening Google…" : "Continue with Google"}
+              </button>
+            ) : (
+              <button className="cs-place-order" type="submit" disabled={busy || !canCheckout}>
+                {busy ? "Placing order…" : "Place order"}
+              </button>
+            )}
+            {authReady && !accountUserId && <small>Google sign-in is required to place an order.</small>}
             {accountUserId && !customerProfileReady && <small>
               {customerProfileLoading ? "Loading your customer profile…" : "Complete your username and mobile profile from the Account menu before placing an order."}
             </small>}

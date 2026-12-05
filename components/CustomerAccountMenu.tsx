@@ -3,6 +3,7 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
+import { authRedirectUrl } from "@/lib/auth-url";
 
 type CustomerNotification = {
   id: string;
@@ -151,7 +152,7 @@ export default function CustomerAccountMenu({ shopId = "" }: { shopId?: string }
     setMessage("");
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: window.location.origin },
+      options: { redirectTo: authRedirectUrl("/") },
     });
     if (error) {
       setBusy(false);
